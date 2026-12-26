@@ -38,6 +38,8 @@ Read `readStatus`, `enable` and `unlock` in [encryption-gate.tsx](../src/compone
 
 Read [crypto tests](../tests/unit/vault-crypto.test.ts) and [transport tests](../tests/unit/vault-client.test.ts). Compare the stale save with the [two-tab lost edit](codebase-review.md#confirmed-lost-edit-in-two-tabs). Look for a refresh between opening and submitting the form. Skim [setup tests](../tests/unit/vault-setup.test.ts) for malformed status and key verification.
 
+Use the [local dispatch decision](architecture.md#local-dispatch-decision) to trace a second case. Pause a read, queue a client edit and follow the [lock and reopen example](codebase-review.md#queued-edits-across-a-lock). Find where `writeLocal` copies the fields and where `workspaceRequest` selects the session. Which step runs before `queue.then` calls the waiting operation?
+
 - [ ] Locate the origin, owner, key and revision checks. Distinguish an empty workspace, a failed read, a rejected save and a lost response.
 
 ### 4. Reconstruct the data model · 35 min

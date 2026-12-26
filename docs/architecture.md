@@ -110,20 +110,45 @@ sequenceDiagram
   end
 ```
 
-**Local operations · 26 December 2026.** Components call [readLocal, writeLocal and saveBankCommand](../src/lib/vault/local.ts). The adapter pairs each editor with its command type. It keeps JSON serialization at submission time so queued writes see a copy, optional fields serialize as before and file staging can safely add IDs. Reads and ordinary edits keep the existing response handling for CSV, redirects and errors. A bank save returns a result or a status and error. The drawer refreshes on a stale Undo.
-
-[workspaceRequest](../src/lib/vault/client.ts) still uses URL strings and `Response` objects inside the tab. Retaining this dispatcher keeps earlier callers and tests compatible and avoids changing the queue or transport. Its GET normally calls `refresh` first. An ordinary write starts from memory. The [dispatcher](../src/lib/vault/data.ts) clones for workspace, invoice and profile writes. `bankWrite` owns its own clone and Undo state. The local backup path is special-cased in the client. HTTP handlers for the old workspace, dashboard, invoice, profile and backup paths return 410 after access checks. There is no HTTP bank handler.
+The diagram shows an ordinary edit. [workspaceRequest](../src/lib/vault/client.ts) interprets paths such as `/api/bank` inside the unlocked tab. A bank command never goes to `fetch`. There is no HTTP bank handler. The retired workspace, dashboard, invoice, profile and backup handlers return 410 after access checks. See the [local dispatch decision](#local-dispatch-decision) for the read, file and restore paths.
 
 **Bank writes · 26 December 2026.** [bankWrite](../src/lib/vault/bank.ts) parses each [command](../src/lib/vault/bank-commands.ts) once. For an ordinary change, [beginBankChange](../src/lib/vault/bank-ledger.ts) checks the expected revision and prepares the private copy. `applyChange` releases any personal share being replaced, then dispatches to one handler. The handlers share this copy and one final graph check. A transfer edit can reopen a fee and a sale review can reorder instalments. All dependent changes must succeed or fail together. Immediate Undo uses the exact validated ledger object returned to the caller.
 
 | Guard | Scope |
 | --- | --- |
-| `sequential`, `stillOpen` | Serialize operations in this tab and reject results belonging to a retired session. Lock aborts file activity and discards the session. A sent save may still finish. Reload and verify an uncertain outcome. |
+| `sequential`, `stillOpen` | Local reads, edits and encrypted exports share a per-tab queue. Session checks start when an operation runs. [Waiting work can survive a lock and reopen](codebase-review.md#queued-edits-across-a-lock). A PUT already sent may still commit. Reload and verify an uncertain outcome. |
 | Draft `version`, entry `updatedAt`, ledger `revision` | Detect stale edits within the decrypted graph. These checks vary by command. An invoice adjustment also advances the ledger revision. |
 | Envelope `revision` | [PUT](../src/app/api/vault/route.ts) checks the workspace, next revision and current key ID on normal saves. A database transaction admits one writer per revision across devices. No merge or offline queue. |
 | Format versions and tax rule ID | Describe how to read saved data and which calculations supported a confirmation. These do not count saves. The envelope stays at version 1 while the payload can reach version 8. |
 
 The gate subscribes with `useSyncExternalStore`. The unlocked session normally survives internal navigation. Reload locks the tab.
+
+### Local dispatch decision
+
+**26 December 2026 · P7 recommendation** — Keep the [typed entry points](../src/lib/vault/local.ts) and the existing dispatcher for now. At `15741e3`, ten component modules contained fourteen call sites across `readLocal`, `writeLocal` and `saveBankCommand`. Only `local.ts` called `workspaceRequest` in application code. Removing the path strings would save little work for a reader. The harder part is finding the result shape. Ordinary callers parse untyped JSON from a `Response`. Even the typed bank result relies on the producer returning the declared shape.
+
+**Trace a bank save.** [useFinance](../src/components/finance-controls.tsx) calls `saveBankCommand`, which serializes the command and passes files separately. [workspaceRequest](../src/lib/vault/client.ts) queues the operation, parses the command and stages any originals. [writeData](../src/lib/vault/data.ts) passes the original snapshot to [bankWrite](../src/lib/vault/bank.ts). After `applyChange` and graph validation, the client encrypts and saves the candidate as shown above. Only then does the drawer signal other tabs, attempt a refresh and close. A 409 on Undo triggers a refresh and an error instead.
+
+| What a replacement must account for | Where to check |
+| --- | --- |
+| **Order and copies** | Reads can install a newer snapshot, so `sequential` orders reads, edits and `encryptedBackup` together. A rejection leaves the queue usable. JSON at submission captures form values and omits undefined object fields. JSON on the way back detaches nested records from the live snapshot. Returning those records directly would let a view mutate them. See [transport tests](../tests/unit/vault-client.test.ts) and [order-sensitive comparisons](#comparing-saved-records). |
+| **Read variants** | Reads refresh first. [invoicesRead](../src/lib/vault/invoices.ts) uses the query to select a list, one invoice or source entries, including repeated `entry` keys. [workspaceRead](../src/lib/vault/workspace.ts) exports all filtered rows before pagination. [ReportExport](../src/components/workspace/report-filters.tsx) reads localised CSV as text and errors as JSON. Preserve the [export and filter checks](../tests/unit/vault-data.test.ts). |
+| **Edits and revisions** | Ordinary edits use the in-memory snapshot. `writeData` clones it for workspace, invoice and profile edits. Bank owns its clone because [Undo](../tests/unit/bank-operations.test.ts) requires the exact validated ledger. [beginBankChange](../src/lib/vault/bank-ledger.ts) checks the submitted ledger revision when present. The separate [conditional PUT](../src/app/api/vault/route.ts) protects the envelope revision. Neither detects every [stale form](codebase-review.md#confirmed-lost-edit-in-two-tabs). |
+| **Originals** | The [file array travels by reference](codebase-review.md#p7--review-local-dispatch). `stageOriginals` reuses known digests and [uploads](../src/lib/vault/receipts.ts) new encrypted originals before bank command validation. Only the successful envelope PUT activates pending IDs. |
+| **Backups** | The [backup screen](../src/components/workspace-backups.tsx) uses `readLocal("backups")` for plaintext and `encryptedBackup()` for encrypted export. The client handles both outside `readData`. Unlocked restore refreshes first, checks the downloaded revision and [issued history](../tests/unit/invoice-issue.test.ts), then reuploads originals and replaces the inventory with the snapshot. See [backup procedures](backups.md#restore-while-unlocked). |
+| **Errors and cancellation** | `workspaceRequest` rethrows a DOM `AbortError`. It preserves `DataError` status and returns 400 for other errors, using the first Zod issue for validation. A JSON 401 from `serverJson` locks the tab. Preserve 409 for conflicts and 423 for a locked vault. A missing PUT acknowledgement can leave the outcome unknown even when the caller sees an error. |
+
+**Options if revisited.** These are separate planning estimates in developer days including tests and review. They exclude fixes for existing defects.
+
+| Option | Benefit and cost | Estimate |
+| --- | --- | --- |
+| Keep the current dispatcher | One place handles ordering, copies and errors. Path strings and caller-side response parsing remain. | No migration |
+| Type one read behind `local.ts` | Start with [HomeDashboard](../src/components/home-dashboard.tsx) and [DashboardData](../src/lib/dashboard.ts). Check the producer and consumer together. This gives one caller a typed result while retaining the existing queue and other callers. | ½–1 day |
+| Replace the local URL and `Response` conventions | Explicit operations could pair each query or command with its result. Allow 1–2 days for the shared queue and result contracts, 2–3 for caller migration and 2–3 for file handling, compatibility checks and review. Domain tests also call `readData` and `writeData` directly. | 5–8 days |
+
+In a full replacement, `saveBankCommand` could enqueue a bank operation that calls `bankWrite` directly after staging. That would remove URL parsing and the local response conversion. The vault client would still have to own the queue, copies, session checks and encrypted save. Calling `bankWrite` from a form would only produce an unpublished candidate.
+
+Seek approval before a migration. Start with the single read only if a result mismatch or recurring maintenance cost justifies it. Compare cancellation, session expiry, returned data and network traffic. Keep each subsequent area independently reversible. Changing the dispatcher alone would leave the [queued edit issue](codebase-review.md#queued-edits-across-a-lock) intact.
 
 ## Workspace screens
 

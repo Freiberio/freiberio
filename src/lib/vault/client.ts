@@ -149,8 +149,10 @@ export function lockVault(broadcast = true) {
 }
 
 /**
- * Install a caller-verified key, envelope and decrypted backup. Retires earlier file
- * operations and invalidates pending work from the previous session.
+ * Install a caller-verified key, envelope and decrypted backup. Retire file
+ * operations. An old request fails its next stillOpen check, but waiting
+ * requests select their session when they start.
+ * See docs/codebase-review.md#queued-edits-across-a-lock.
  */
 export function openVault(
   owner: string,

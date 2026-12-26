@@ -15,12 +15,12 @@ The estimates include implementation, testing and review. Phase numbers here des
 | [P4](#p4--break-down-the-workspace-application) | Workspace application | [Workspace screens and shared hooks](architecture.md#workspace-screens) extracted in `c73690e` | 2–3 |
 | [P5](#p5--organise-accounting-calculations) | Accounting calculations | [Arithmetic, 2026 previews and reporting](architecture.md#accounting-calculations) separated | 3–5 |
 | [P6](#p6--improve-naming-and-consistency) | Naming and consistency | Clarified local names across P1–P5 and [reviewed repeated checks](codebase-review.md#p6--naming-and-consistency) | 1–2 |
-| [P7](#p7--review-architectural-abstractions) | Architectural review | Planned | 1–2 |
+| [P7](#p7--review-architectural-abstractions) | Architectural review | [Review complete](architecture.md#local-dispatch-decision). Retain the local dispatcher for now. | 1–2 |
 | | **P0–P7 total** | **Preliminary estimate** | **15–25** |
 
 **After P7**, [review the documented bugs](#after-p7--review-the-documented-bugs). Estimate fixes separately once each issue has been reproduced and the intended behaviour agreed.
 
-The first human review milestone was P0 and P1 together. The original size estimates and proposed layouts below explain the starting points. Follow the links for the implementation as of the P4 merge (`6de6b71`).
+The first human review milestone was P0 and P1 together. The original size estimates and proposed layouts below explain the starting points. The implementation links reflect the P6 merge (`15741e3`).
 
 ## P0 — Regression protection
 
@@ -192,27 +192,11 @@ For example, `before` still appears in three contracts. [invoiceBalances](../src
 
 ## P7 — Review architectural abstractions
 
-Revisit the local request mechanism after the smaller modules have settled. P2 introduced [typed local operations](../src/lib/vault/local.ts). The remaining question is whether the internal HTTP-style dispatcher still earns its complexity.
+**Recommendation** — Retain the dispatcher. P2 already moved local path construction and command serialization into [the local adapter](../src/lib/vault/local.ts). The [decision and estimates](architecture.md#local-dispatch-decision) explain when typed results would justify further work. Any replacement requires separate approval.
 
-The current bank edit path runs in the unlocked browser.
-
-```text
-useFinance
-    ↓
-saveBankCommand
-    ↓
-workspaceRequest("/api/bank", …)
-    ↓
-writeData
-    ↓
-bankWrite
-    ↓
-applyChange
-```
-
-- [ ] Follow [useFinance](../src/components/finance-controls.tsx) through the [vault client](../src/lib/vault/client.ts), [local dispatcher](../src/lib/vault/data.ts) and [bank writer](../src/lib/vault/bank.ts).
-- [ ] Compare retaining the dispatcher with simplifying it. Account for queued operations, copying at submission time, file staging, errors, CSV responses, revision checks and [encrypted persistence](encryption.md).
-- [ ] Record the recommendation and trade-offs. Estimate any proposed implementation separately and seek approval before replacing the dispatcher.
+- [x] Trace a bank edit from [useFinance](../src/components/finance-controls.tsx) through `saveBankCommand`, `workspaceRequest`, `writeData`, `bankWrite` and `applyChange` to [encrypted publication](architecture.md#a-save-and-the-next-read).
+- [x] Compare keeping the dispatcher, typing a single result and replacing the convention. Check queue order, copies, originals, errors, CSV, revisions and restore.
+- [x] Record the trade-offs, separate implementation estimates and the [queued edit finding](codebase-review.md#queued-edits-across-a-lock).
 
 ## After P7 — Review the documented bugs
 
@@ -220,8 +204,8 @@ During P1–P7, record findings in the [codebase review](codebase-review.md) wit
 
 Once P7 is complete, revisit every open finding, including any added during P5–P7. Work in order of impact.
 
-- [ ] Start with the [lost edit across tabs](codebase-review.md#confirmed-lost-edit-in-two-tabs) and [financial decisions](codebase-review.md#financial-decisions). Separate reproducible data loss from cases that need a decision on VAT periods, currency support or corrections.
-- [ ] Review [bank history, classification, restored drafts and timer limits](codebase-review.md#p1--add-regression-cases-before-extending-the-affected-paths), [manual depreciation](codebase-review.md#manual-depreciation-can-be-replaced) and [tracker totals after midnight](codebase-review.md#tracker-totals-after-midnight). Check the [empty allocation input](codebase-review.md#empty-allocation-input) and remaining [order-sensitive comparisons](codebase-review.md#p2--improve-readability-in-small-tested-steps).
+- [ ] Start with the [lost edit across tabs](codebase-review.md#confirmed-lost-edit-in-two-tabs), [queued edits across a lock](codebase-review.md#queued-edits-across-a-lock) and [financial decisions](codebase-review.md#financial-decisions). Separate reproducible data loss from cases that need a decision on VAT periods, currency support or corrections.
+- [ ] Review [bank history, classification, restored drafts and timer limits](codebase-review.md#p1--add-regression-cases-before-extending-the-affected-paths), [manual depreciation](codebase-review.md#manual-depreciation-can-be-replaced) and [tracker totals after midnight](codebase-review.md#tracker-totals-after-midnight). Check the [empty allocation input](codebase-review.md#empty-allocation-input), [order-sensitive comparisons](codebase-review.md#p2--improve-readability-in-small-tested-steps) and [queued file list](codebase-review.md#p7--review-local-dispatch).
 - [ ] For each confirmed defect, capture the failing case, fix it in its own change and verify the expected result. Update tests that deliberately demonstrate the old behaviour. Record the outcome and link the regression test in the review.
 
 **Completion criterion.** Each finding has a verified fix, a documented reason to retain the behaviour, or an explicit follow-up identifying the decision or evidence still needed.
