@@ -27,10 +27,10 @@ export type TaxFields = ReturnType<typeof summary>["fields"];
 export function invoiceChecks(data: Finance) {
   const { balance } = invoiceBalances(data.ledger);
   return data.invoices.filter(
-    (i) =>
-      i.status === "REGULAR" &&
-      (supported(i.date) || supported(i.serviceDate)) &&
-      balance(i.id, i.total).outstanding > 0,
+    (invoice) =>
+      invoice.status === "REGULAR" &&
+      (supported(invoice.date) || supported(invoice.serviceDate)) &&
+      balance(invoice.id, invoice.total).outstanding > 0,
   );
 }
 
@@ -53,8 +53,16 @@ export function invoiceCheckPath(checks: Finance["invoices"]) {
  * Collect pending work reachable from one bank row, including a generated fee that
  * has no separate bank match.
  */
-export function transactionReviewItems(data: Finance, pending: TaxReview[], bankId: string) {
-  const payments = new Set(data.ledger.matches.filter((m) => m.bankId === bankId).map((m) => m.paymentId));
+export function transactionReviewItems(
+  data: Finance,
+  pending: TaxReview[],
+  bankId: string,
+) {
+  const payments = new Set(
+    data.ledger.matches
+      .filter((match) => match.bankId === bankId)
+      .map((match) => match.paymentId),
+  );
   const expenses = new Set<string>();
   for (const allocation of data.ledger.allocations) {
     if (allocation.kind === "expense" && payments.has(allocation.paymentId))
@@ -80,28 +88,39 @@ export function taxOverview(data: Finance, period: string, year: number = report
   for (const invoice of data.invoices)
     years.add(Number(invoice.date.slice(0, 4)));
 
-  const income = fields.filter((f) => f.form === "EÜR");
-  const advances = fields.filter((f) => f.form === "UStVA");
-  const annual = fields.filter((f) => f.form === "USt 2 A");
+  const income = fields.filter((field) => field.form === "EÜR");
+  const advances = fields.filter((field) => field.form === "UStVA");
+  const annual = fields.filter((field) => field.form === "USt 2 A");
   // Compare VAT received in cash with the advance return for the same
   // period. The 2026 EÜR contribution uses payment day, so it can fall
   // in a different month from the sale's selected VAT period.
-  const receipts = income.find((f) => f.line === calculator?.collectedVatLine)?.contributions ?? [];
+  const receipts =
+    income.find((field) => field.line === calculator?.collectedVatLine)
+      ?.contributions ?? [];
   const collected = receipts.reduce(
-    (sum, c) => (inVatPeriod(c.date, period, year) ? sum + c.amount : sum),
+    (sum, contribution) =>
+      inVatPeriod(contribution.date, period, year)
+        ? sum + contribution.amount
+        : sum,
     0,
   );
-  const checks = invoiceChecks(data).filter((i) => [i.date, i.serviceDate].some((d) => d.startsWith(year + "-")));
+  const checks = invoiceChecks(data).filter((invoice) =>
+    [invoice.date, invoice.serviceDate].some((date) =>
+      date.startsWith(year + "-"),
+    ),
+  );
   const unmatchedSales = checks.length > 0;
   const settings = settingsInYear(data, year);
-  const showVat = !!calculator && (
-    settings.some((s) => s.vatStatus === "REGULAR") ||
-    !!annual.length ||
-    unmatchedSales ||
-    data.ledger.expenses.some(
-      (e) =>
-        (e.vatDate ?? e.date).startsWith(year + "-") && e.items.some((i) => isReverse(i.vat)),
-    ));
+  const showVat =
+    !!calculator &&
+    (settings.some((setting) => setting.vatStatus === "REGULAR") ||
+      !!annual.length ||
+      unmatchedSales ||
+      data.ledger.expenses.some(
+        (expense) =>
+          (expense.vatDate ?? expense.date).startsWith(year + "-") &&
+          expense.items.some((item) => isReverse(item.vat)),
+      ));
   // Adjustments have no per-return tax calculation yet. Even an address
   // correction currently blocks the final balance across all years while
   // leaving the confirmed contributions available for inspection.
@@ -110,7 +129,7 @@ export function taxOverview(data: Finance, period: string, year: number = report
     !!data.ledger.adjustments?.length ||
     unmatchedSales ||
     toClassify.some((row) => row.date.startsWith(year + "-")) ||
-    pending.some((p) => p.years.includes(year));
+    pending.some((review) => review.years.includes(year));
 
   return {
     years: [...years].sort((a, b) => b - a),
@@ -122,7 +141,7 @@ export function taxOverview(data: Finance, period: string, year: number = report
     unmatchedSales,
     income: { fields: income, totals: calculator?.businessTotals(income) ?? null },
     period:
-      showVat && settings.some((s) => s.vatFrequency !== "YEARLY")
+      showVat && settings.some((setting) => setting.vatFrequency !== "YEARLY")
         ? {
             fields: advances,
             totals: calculator.vatTotals(advances, 0),

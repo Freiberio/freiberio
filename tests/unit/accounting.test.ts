@@ -32,7 +32,7 @@ import {
   personalLimit,
   draftOf,
   progress,
-  type Draft,
+  type ExpenseDraft,
   type ExpensePayment,
 } from "../../src/lib/ledger";
 import { parseWorkspaceBackup, type WorkspaceBackup } from "../../src/lib/workspace-backup";
@@ -89,7 +89,7 @@ function payment(amount = 11900, bankId?: string): ExpensePayment {
   };
 }
 
-function example(): Draft {
+function example(): ExpenseDraft {
   const expense = newExpense("REGULAR", day, 11900);
   Object.assign(expense, {
     supplier: "Business",
@@ -104,7 +104,7 @@ function example(): Draft {
   return { expense, assets: [], payments: [payment()] };
 }
 
-const save = (draft: Draft, revision = 1) => ({
+const save = (draft: ExpenseDraft, revision = 1) => ({
   action: "expense",
   ...draft,
   documents: [],
@@ -158,9 +158,12 @@ test("new expenses, copied lines and duplicate IDs cannot introduce stock", () =
   const draft = draftOf(ledger, ledger.expenses[0]);
   const [materials, stock] = draft.expense.items;
   for (const confirm of ["confirm", "review", "keep"]) {
-    const submit = (changes: Partial<Draft["expense"]>) => writeData(restored, "/api/bank", {
-      ...save(draft, ledger.revision), confirm, expense: { ...draft.expense, ...changes },
-    });
+    const submit = (changes: Partial<ExpenseDraft["expense"]>) =>
+      writeData(restored, "/api/bank", {
+        ...save(draft, ledger.revision),
+        confirm,
+        expense: { ...draft.expense, ...changes },
+      });
     assert.throws(() => submit({ id: uuid() }), retired);
     assert.throws(() => submit({ items: [materials, { ...stock, id: uuid() }] }), retired);
     assert.throws(() => submit({ items: [{ ...materials, category: "stock" }, stock] }), retired);
@@ -1625,7 +1628,10 @@ test("routine expense saves preserve eligible confirmations and explicit reopeni
   );
 });
 
-function feeDraft(category: "bank" | "conversion", bankId?: string): Draft {
+function feeDraft(
+  category: "bank" | "conversion",
+  bankId?: string,
+): ExpenseDraft {
   const expense = newExpense("REGULAR", day, 11900);
   expense.supplier = "Example Bank";
   const item = expense.items[0];

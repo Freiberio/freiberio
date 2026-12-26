@@ -14,7 +14,7 @@ The estimates include implementation, testing and review. Phase numbers here des
 | [P3](#p3--simplify-the-expense-editor) | Expense editor | Editor split into sections and draft helpers extended in `666b8ca` | 2–3 |
 | [P4](#p4--break-down-the-workspace-application) | Workspace application | [Workspace screens and shared hooks](architecture.md#workspace-screens) extracted in `c73690e` | 2–3 |
 | [P5](#p5--organise-accounting-calculations) | Accounting calculations | [Arithmetic, 2026 previews and reporting](architecture.md#accounting-calculations) separated | 3–5 |
-| [P6](#p6--improve-naming-and-consistency) | Naming and consistency | Planned | 1–2 |
+| [P6](#p6--improve-naming-and-consistency) | Naming and consistency | Clarified local names across P1–P5 and [reviewed repeated checks](codebase-review.md#p6--naming-and-consistency) | 1–2 |
 | [P7](#p7--review-architectural-abstractions) | Architectural review | Planned | 1–2 |
 | | **P0–P7 total** | **Preliminary estimate** | **15–25** |
 
@@ -172,9 +172,9 @@ Leave `refresh` and `mutate` until last because of the [confirmed stale edit acr
 
 ## P6 — Improve naming and consistency
 
-Apply these examples selectively within each refactored module. Choose names that describe what a value means at its point of use.
+Choose names that describe what a value means at its point of use. These examples apply to local names. Keep the keys that callers, saved records and backups expect.
 
-| Existing name | Suggested clarification |
+| Original name | Examples in context |
 | --- | --- |
 | `b` | `ledger` |
 | `e` | `expense` or `entry` |
@@ -182,11 +182,13 @@ Apply these examples selectively within each refactored module. Choose names tha
 | `c` | `conversion` or `classification` |
 | `d` | `expenseDraft` |
 | `req` | `command` |
-| `before` | `previousLedger` or `amountPreviouslyPaid` |
+| `before` | `previousLedger`, `amountPreviouslyPaid`, `proceedsBeforeFee` or `evidence` |
 | `Draft` | `ExpenseDraft` |
 
-- [ ] Review names in context. Preserve persisted property names, command identifiers, historical enum values and [backup formats](backups.md).
-- [ ] Evaluate each duplication separately. Retain independent validation wherever it protects data integrity.
+For example, `before` still appears in three contracts. [invoiceBalances](../src/lib/ledger.ts) returns a lookup for amounts paid earlier, [settlement](../src/lib/exchange.ts) returns proceeds before fees and [archive](../src/lib/vault/bank-ledger.ts) stores evidence for a history event.
+
+- [x] Review names in context. Preserve persisted property names, command identifiers, historical enum values and [backup formats](backups.md).
+- [x] Compare payment matching, statement limits and settlement checks. Retain independent validation at save and restore.
 
 ## P7 — Review architectural abstractions
 

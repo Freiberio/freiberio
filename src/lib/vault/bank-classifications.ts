@@ -86,8 +86,10 @@ export function classifyTransaction(
 ): BankSaveResult {
   const { ledger, transactions } = data;
   if (entry && entry.bankId !== bankId) invalid("Invalid request.");
-  const previous = ledger.classifications.find((c) => c.bankId === bankId);
-  const row = transactions.find((r) => r.id === bankId);
+  const previous = ledger.classifications.find(
+    (classification) => classification.bankId === bankId,
+  );
+  const row = transactions.find((entry) => entry.id === bankId);
 
   if (entry) {
     if (!row) invalid("Invalid request.");
@@ -103,7 +105,7 @@ export function classifyTransaction(
 
   if (previous) archive(ledger, bankId, "classify", previous);
   ledger.classifications = ledger.classifications.filter(
-    (c) => c.bankId !== bankId,
+    (classification) => classification.bankId !== bankId,
   );
   if (entry) ledger.classifications.push(entry);
   if (previous?.conversionId && previous.conversionId !== entry?.conversionId)
@@ -117,7 +119,8 @@ export function classifyTransaction(
   const continueSplit =
     partial &&
     (entry !== null ||
-      (removedPersonal && ledger.matches.some((m) => m.bankId === bankId)));
+      (removedPersonal &&
+        ledger.matches.some((match) => match.bankId === bankId)));
   let notice: BankSaveResult["notice"] = "Classification updated.";
   if (removedPersonal && partial) notice = "Personal allocation removed.";
   else if (entry?.kind === "personal" && !entry.confirmed)

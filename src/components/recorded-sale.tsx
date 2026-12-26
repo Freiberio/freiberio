@@ -11,7 +11,7 @@ import { nearBoundary } from "@/lib/accounting";
 import {
   draftOf,
   type Finance,
-  type Draft,
+  type ExpenseDraft,
   type SalesInvoice,
   type Conversion,
 } from "@/lib/ledger";
@@ -57,13 +57,17 @@ export function RecordedSale({
   invoice: SalesInvoice;
   conversion: Conversion;
   unlink: () => void;
-  edit: (draft: Draft) => void;
+  edit: (draft: ExpenseDraft) => void;
 } & Props) {
   const { t, formatDay, formatRate, formatCurrency } = useLanguage();
-  const b = data.ledger;
+  const ledger = data.ledger;
   const formId = useId();
-  const payment = b.payments.find((p) => p.id === conversion.paymentId)!;
-  const fee = b.expenses.find((e) => e.id === conversion.feeExpense);
+  const payment = ledger.payments.find(
+    (candidate) => candidate.id === conversion.paymentId,
+  )!;
+  const fee = ledger.expenses.find(
+    (expense) => expense.id === conversion.feeExpense,
+  );
   const cross = invoice.currency !== row.currencyCode;
   const [details, setDetails] = useState({
     date: payment.date,
@@ -75,7 +79,7 @@ export function RecordedSale({
     !conversion.confirmed &&
     !fee &&
     !row.fee?.amount &&
-    !b.classifications.some((item) => item.conversionId === conversion.id);
+    !ledger.classifications.some((item) => item.conversionId === conversion.id);
   const [editing, editFee] = useState(conversion.fee === null);
   const [draft, setDraft] = useState<ReturnType<typeof conversionDraft>>(
     () => ({
@@ -125,7 +129,7 @@ export function RecordedSale({
     edits,
     changed,
     command,
-  } = saleReview(b, payment, settlement, rates, {
+  } = saleReview(ledger, payment, settlement, rates, {
     selectedDate,
     entered,
     oneOff,
@@ -196,7 +200,7 @@ export function RecordedSale({
                   type="button"
                   className="expense-link"
                   disabled={changed || actions.busy}
-                  onClick={() => edit(draftOf(b, fee))}
+                  onClick={() => edit(draftOf(ledger, fee))}
                 >
                   {t(fee.confirmed ? "Edit expense" : "Review fee")}
                 </button>
@@ -393,8 +397,8 @@ export function RecordedSale({
             required={sterling}
             review={suggest ? { rates, suggestions } : undefined}
             values={explicit}
-            set={(v) => {
-              setRates(v);
+            set={(valuations) => {
+              setRates(valuations);
               setReviewed(false);
             }}
             amount={invoice.total}
@@ -408,7 +412,9 @@ export function RecordedSale({
               fee={current.fee}
               unit={current.feeCurrency}
               income={valuations.find(
-                (v) => v.purpose === "income" && v.date === details.date,
+                (valuation) =>
+                  valuation.purpose === "income" &&
+                  valuation.date === details.date,
               )}
             />
           )}
@@ -530,7 +536,7 @@ export function RecordedSale({
             reopen={{
               id: conversion.id,
               kind: "sale",
-              revision: b.revision,
+              revision: ledger.revision,
               effect: t(
                 "This removes the sale from the tax preview until you confirm it again. The invoice stays linked.",
               ),

@@ -37,12 +37,12 @@ export type ExternalBillDraft = ReturnType<typeof newExternalBill>;
 
 /** Show only outstanding invoices, even when the drawer opened from an invoice. */
 export function incomingOptions(data: Finance, row: BankTransaction) {
-  const b = data.ledger;
-  const { balance } = invoiceBalances(b);
+  const ledger = data.ledger;
+  const { balance } = invoiceBalances(ledger);
   const invoices = data.invoices
-    .map((i) => ({ ...i, ...balance(i.id, i.total) }))
-    .filter((i) => i.outstanding > 0);
-  const available = row.amountMinor - (bankBalances(b).get(row.id) ?? 0);
+    .map((invoice) => ({ ...invoice, ...balance(invoice.id, invoice.total) }))
+    .filter((invoice) => invoice.outstanding > 0);
+  const available = row.amountMinor - (bankBalances(ledger).get(row.id) ?? 0);
   return { invoices, available };
 }
 
@@ -85,16 +85,18 @@ export function incomingPayment(
     invoiceId,
     amount: parseInteractiveAmount(value, "EUR") ?? 0,
   }));
-  const left = available - parts.reduce((n, p) => n + p.amount, 0);
+  const left = available - parts.reduce((sum, part) => sum + part.amount, 0);
   const parsed = external ? externalInvoiceSchema.safeParse(bill) : undefined;
   const duplicate =
     external &&
     data.invoices.some(
-      (i) => i.number.trim().toLowerCase() === bill.number.trim().toLowerCase(),
+      (candidate) =>
+        candidate.number.trim().toLowerCase() ===
+        bill.number.trim().toLowerCase(),
     );
   const invoice = external
     ? { ...bill, id: "", outstanding: bill.total, received: 0 }
-    : invoices.find((i) => i.id === id);
+    : invoices.find((candidate) => candidate.id === id);
   const same = invoice?.currency === row.currencyCode;
   const fx =
     invoice && !same
@@ -116,16 +118,17 @@ export function incomingPayment(
   const simple =
     !external && same && row.currencyCode === "EUR" && !adjust && !row.original;
   const others = invoices.filter(
-    (i) => i.currency === "EUR" && !inputs.has(i.id),
+    (candidate) => candidate.currency === "EUR" && !inputs.has(candidate.id),
   );
   const validParts =
     left >= 0 &&
     parts.length > 0 &&
     parts.every(
-      (p) =>
-        p.amount > 0 &&
-        p.amount <=
-          (invoices.find((i) => i.id === p.invoiceId)?.outstanding ?? 0),
+      (part) =>
+        part.amount > 0 &&
+        part.amount <=
+          (invoices.find((candidate) => candidate.id === part.invoiceId)
+            ?.outstanding ?? 0),
     );
 
   const revision = data.ledger.revision;

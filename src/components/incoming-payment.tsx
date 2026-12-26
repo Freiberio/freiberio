@@ -38,7 +38,7 @@ export function Incoming({
   const { t, formatRate, formatDay, formatCurrency } = useLanguage();
   const options = incomingOptions(data, row);
   const { invoices, available } = options;
-  const initial = invoices.find((i) => i.id === initialId);
+  const initial = invoices.find((candidate) => candidate.id === initialId);
   const [inputs, setInputs] = useState<Map<string, string>>(() =>
     initial
       ? new Map([
@@ -51,7 +51,7 @@ export function Incoming({
   );
   function add(key: string, reset = false) {
     const next = reset ? new Map<string, string>() : new Map(inputs);
-    const due = invoices.find((i) => i.id === key)?.outstanding;
+    const due = invoices.find((candidate) => candidate.id === key)?.outstanding;
     if (due)
       next.set(
         key,
@@ -59,14 +59,14 @@ export function Incoming({
       );
     setInputs(next);
   }
-  function label(i: (typeof invoices)[number]) {
+  function label(invoice: (typeof invoices)[number]) {
     return [
-      i.number,
-      i.client,
-      i.currency,
-      i.due && formatDay(i.due),
+      invoice.number,
+      invoice.client,
+      invoice.currency,
+      invoice.due && formatDay(invoice.due),
       t("Outstanding"),
-      formatRate(i.outstanding, i.currency),
+      formatRate(invoice.outstanding, invoice.currency),
     ].join(" · ");
   }
   const [bill, setBill] = useState(() => newExternalBill(row, data));
@@ -128,8 +128,8 @@ export function Incoming({
     <form
       id={formId}
       className="finance-stack"
-      onSubmit={(ev) => {
-        ev.preventDefault();
+      onSubmit={(event) => {
+        event.preventDefault();
         if (!canMatch) return;
         if (command.action === "allocate") return void actions.save(command);
         void actions.save(command, file ? [file] : undefined);
@@ -166,18 +166,18 @@ export function Incoming({
           <select
             data-initial-focus
             value={id}
-            onChange={(ev) => {
-              select(ev.target.value);
-              add(ev.target.value, true);
+            onChange={(event) => {
+              select(event.target.value);
+              add(event.target.value, true);
               resetTerms();
             }}
           >
             <option value="">
               {t("Choose an outstanding issued invoice.")}
             </option>
-            {invoices.map((i) => (
-              <option key={i.id} value={i.id}>
-                {label(i)}
+            {invoices.map((invoice) => (
+              <option key={invoice.id} value={invoice.id}>
+                {label(invoice)}
               </option>
             ))}
           </select>
@@ -191,7 +191,7 @@ export function Incoming({
               <input
                 type="date"
                 value={date}
-                onChange={(ev) => setDate(ev.target.value)}
+                onChange={(event) => setDate(event.target.value)}
               />
             </label>
             <div className="finance-info payment-amounts">
@@ -234,7 +234,9 @@ export function Incoming({
           {simple && (
             <>
               {parts.map(({ invoiceId, amount }) => {
-                const bill = invoices.find((i) => i.id === invoiceId)!;
+                const bill = invoices.find(
+                  (candidate) => candidate.id === invoiceId,
+                )!;
                 const input = inputs.get(invoiceId)!;
                 const availableForBill = Math.max(0, left + amount);
                 const maximum = Math.min(availableForBill, bill.outstanding);
@@ -264,9 +266,9 @@ export function Incoming({
                         value={input}
                         aria-invalid={!!error}
                         aria-describedby={error ? errorId : undefined}
-                        onChange={(e) =>
+                        onChange={(event) =>
                           setInputs(
-                            new Map(inputs).set(invoiceId, e.target.value),
+                            new Map(inputs).set(invoiceId, event.target.value),
                           )
                         }
                       />
@@ -295,11 +297,14 @@ export function Incoming({
               {others.length > 0 && (
                 <label>
                   {t("Add another invoice")}
-                  <select value="" onChange={(e) => add(e.target.value)}>
+                  <select
+                    value=""
+                    onChange={(event) => add(event.target.value)}
+                  >
                     <option value="">{t("Select…")}</option>
-                    {others.map((i) => (
-                      <option key={i.id} value={i.id}>
-                        {label(i)}
+                    {others.map((invoice) => (
+                      <option key={invoice.id} value={invoice.id}>
+                        {label(invoice)}
                       </option>
                     ))}
                   </select>
@@ -318,8 +323,8 @@ export function Incoming({
                 type="checkbox"
                 checked={adjust}
                 disabled={!!row.fee?.amount}
-                onChange={(ev) => {
-                  showAdjust(ev.target.checked);
+                onChange={(event) => {
+                  showAdjust(event.target.checked);
                   setFlatFee(0);
                 }}
               />

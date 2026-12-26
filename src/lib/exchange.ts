@@ -115,16 +115,16 @@ export function settlement(
     (source === target && rate !== "1")
   )
     throw new Error("Check the amount and rate.");
-  const before = convert(gross, source, target, rate);
+  const proceedsBeforeFee = convert(gross, source, target, rate);
   // A source fee reduces the principal before rounding. Derive its value
   // in the bank currency by subtraction so the three amounts reconcile
   // even when a separate conversion of the fee would differ by a cent.
   const net =
     feeCurrency === source
       ? convert(gross - fee, source, target, rate)
-      : before - fee;
+      : proceedsBeforeFee - fee;
   if (net <= 0) throw new Error("Check the amount and rate.");
-  return { before, net, fee: before - net };
+  return { before: proceedsBeforeFee, net, fee: proceedsBeforeFee - net };
 }
 
 export const bankRateMethod = z.enum(["statement", "calculated", "manual", "net"]);

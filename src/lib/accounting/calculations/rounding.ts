@@ -8,11 +8,15 @@
  * values and BigInt keeps the intermediate product exact.
  * @throws Error for a negative product, nonpositive divisor or unsafe result.
  */
-export function ratio(amount: number, n: number | bigint, d: number | bigint) {
-  const a = BigInt(amount) * BigInt(n),
-    b = BigInt(d);
-  const rounded = Number((a + b / 2n) / b);
-  if (a < 0n || b <= 0n || !Number.isSafeInteger(rounded))
+export function ratio(
+  amount: number,
+  numerator: number | bigint,
+  denominator: number | bigint,
+) {
+  const product = BigInt(amount) * BigInt(numerator),
+    divisor = BigInt(denominator);
+  const rounded = Number((product + divisor / 2n) / divisor);
+  if (product < 0n || divisor <= 0n || !Number.isSafeInteger(rounded))
     throw new Error("Check the amount and rate.");
   return rounded;
 }

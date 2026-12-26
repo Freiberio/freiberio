@@ -72,8 +72,8 @@ export function TimeSelection({
   }
 
   const visibleCompleted = entries
-    .filter((e) => e.endedAt && !e.invoiceLine)
-    .map((e) => e.id);
+    .filter((entry) => entry.endedAt && !entry.invoiceLine)
+    .map((entry) => entry.id);
 
   async function mark(status: Status) {
     if (await mutate({ action: "set-status", ids: selected, status }))
@@ -90,8 +90,8 @@ export function TimeSelection({
             !!visibleCompleted.length &&
             visibleCompleted.every((id) => selected.includes(id))
           }
-          onChange={(e) =>
-            setSelected(e.target.checked ? visibleCompleted : [])
+          onChange={(event) =>
+            setSelected(event.target.checked ? visibleCompleted : [])
           }
         />
         {selected.length

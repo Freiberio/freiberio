@@ -18,7 +18,7 @@ import {
   taxFacts,
   type BankSaveResult,
   type Conversion,
-  type Draft,
+  type ExpenseDraft,
   type Expense,
   type Ledger,
   type Payment,
@@ -98,7 +98,7 @@ export function lostExpenseEvidence(data: BankWorkspace, expense: Expense) {
  * enclosing command.
  */
 function confirmExpense(
-  draft: Draft,
+  draft: ExpenseDraft,
   feeValue: number | undefined,
   statement?: BankTransaction,
 ) {
@@ -143,7 +143,7 @@ export function confirmExpenses(data: BankWorkspace, ids: string[]) {
 export function reviewExpenseEdit(
   ledger: Ledger,
   command: ExpenseCommand,
-  previous: Draft | null,
+  previous: ExpenseDraft | null,
   feeValue: number | undefined,
   statement?: BankTransaction,
 ) {
@@ -185,7 +185,7 @@ function updateSalePayment(
   if (payment.date !== date) {
     payment.date = date;
     const invoiceId = ledger.allocations.find(
-      (a) => a.paymentId === payment.id,
+      (allocation) => allocation.paymentId === payment.id,
     )!.target;
     reconcileInstalments(ledger, new Set([invoiceId]), payment.id);
   }
@@ -200,10 +200,16 @@ function updateSalePayment(
  */
 export function reviewSale(data: BankWorkspace, command: SaleReview) {
   const { ledger, transactions } = data;
-  const sale = ledger.conversions.find((c) => c.id === command.id);
+  const sale = ledger.conversions.find(
+    (conversion) => conversion.id === command.id,
+  );
   if (!sale) invalid("Invalid request.");
-  const payment = ledger.payments.find((p) => p.id === sale.paymentId)!;
-  const match = ledger.matches.find((m) => m.paymentId === payment.id)!;
+  const payment = ledger.payments.find(
+    (candidate) => candidate.id === sale.paymentId,
+  )!;
+  const match = ledger.matches.find(
+    (candidate) => candidate.paymentId === payment.id,
+  )!;
   archive(ledger, sale.id, "reviewSale", { conversion: sale, payment, match });
 
   // Apply date changes first. They determine both instalment order and
@@ -213,7 +219,7 @@ export function reviewSale(data: BankWorkspace, command: SaleReview) {
   if (command.correction) {
     // Only a pending match with no fee expense can be resolved in place.
     // Never replace an existing expense, payment, document or transfer.
-    const row = transactions.find((r) => r.id === match.bankId)!;
+    const row = transactions.find((entry) => entry.id === match.bankId)!;
     if (
       sale.confirmed ||
       sale.feeExpense ||
@@ -224,9 +230,11 @@ export function reviewSale(data: BankWorkspace, command: SaleReview) {
       invalid("Reverse the bank conversion to change this fee or its payment.");
     const books = finance(data);
     const invoiceId = ledger.allocations.find(
-      (a) => a.paymentId === payment.id,
+      (allocation) => allocation.paymentId === payment.id,
     )!.target;
-    const invoice = books.invoices.find((i) => i.id === invoiceId)!;
+    const invoice = books.invoices.find(
+      (candidate) => candidate.id === invoiceId,
+    )!;
     Object.assign(sale, command.correction);
     match.rate = sale.rate;
     sale.feeExpense = recordFee(

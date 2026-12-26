@@ -13,7 +13,7 @@ import {
   draftOf,
   type BankUndo,
   type BankSaveResult,
-  type Draft,
+  type ExpenseDraft,
   type Finance,
 } from "@/lib/ledger";
 import type { BankRequest } from "@/lib/vault/bank-commands";
@@ -48,7 +48,7 @@ export function useFinanceDialogs(
 
   const [draft, setDraft] = useState<{
     data: Finance;
-    draft: Draft;
+    draft: ExpenseDraft;
     section?: ExpenseSection;
   }>();
   const [bank, setBank] = useState<Target>();
@@ -78,7 +78,10 @@ export function useFinanceDialogs(
         bank &&
         (saved.releasedBank === bank.id ||
           (saved.continueBank === bank.id &&
-            data.rows.some((r) => r.id === bank.id && r.amountMinor < 0)))
+            data.rows.some(
+              (transaction) =>
+                transaction.id === bank.id && transaction.amountMinor < 0,
+            )))
       ) {
         setBank({
           id: bank.id,
@@ -124,11 +127,11 @@ export function useFinanceDialogs(
     ];
     origin.current = [
       el,
-      ...next.flatMap((r) => {
+      ...next.flatMap((sibling) => {
         const control =
-          r instanceof HTMLButtonElement
-            ? r
-            : r.querySelector<HTMLElement>(
+          sibling instanceof HTMLButtonElement
+            ? sibling
+            : sibling.querySelector<HTMLElement>(
                 ".bank-party,.expense-primary .expense-link",
               );
         return control ? [control] : [];
@@ -154,11 +157,15 @@ export function useFinanceDialogs(
     rememberOrigin();
     actions.clearError();
     if (source.kind === "expense") {
-      const e = data.ledger.expenses.find((e) => e.id === source.id);
-      if (e) setDraft({ data, draft: draftOf(data.ledger, e) });
+      const expense = data.ledger.expenses.find(
+        (candidate) => candidate.id === source.id,
+      );
+      if (expense) setDraft({ data, draft: draftOf(data.ledger, expense) });
     } else {
       const personal = data.ledger.classifications.find(
-        (c) => c.bankId === source.id && c.kind === "personal",
+        (classification) =>
+          classification.bankId === source.id &&
+          classification.kind === "personal",
       );
       openBank(
         source.id,
@@ -170,7 +177,7 @@ export function useFinanceDialogs(
   }
   const row =
     bank && data.ledger.revision >= (bank.after ?? 0)
-      ? data.rows.find((r) => r.id === bank.id)
+      ? data.rows.find((transaction) => transaction.id === bank.id)
       : undefined;
   const stale =
     last &&
@@ -308,7 +315,10 @@ export function useFinanceDialogs(
   ) {
     const balances = bankBalances(data.ledger);
     const amounts = new Map(
-      data.rows.map((r) => [r.id, Math.abs(r.amountMinor)]),
+      data.rows.map((transaction) => [
+        transaction.id,
+        Math.abs(transaction.amountMinor),
+      ]),
     );
     const unfinished = batch.ids.filter(
       (id) => (balances.get(id) ?? 0) < (amounts.get(id) ?? 0),
@@ -373,7 +383,7 @@ export function useFinanceDialogs(
     openBank,
     edit: (value: {
       data: Finance;
-      draft: Draft;
+      draft: ExpenseDraft;
       section?: ExpenseSection;
     }) => {
       rememberOrigin();

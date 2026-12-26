@@ -133,12 +133,15 @@ export function saleReview(
     : [];
   // Suggestions never overwrite entered values or dirty an untouched form.
   const explicit = pendingFee
-    ? conversion.valuations.filter((v) => v.purpose !== "income")
+    ? conversion.valuations.filter(
+        (valuation) => valuation.purpose !== "income",
+      )
     : entered;
   const valuations = [
     ...explicit,
     ...suggestions.filter(
-      (s) => !explicit.some((v) => v.purpose === s.purpose),
+      (suggestion) =>
+        !explicit.some((valuation) => valuation.purpose === suggestion.purpose),
     ),
   ];
   const boundary =

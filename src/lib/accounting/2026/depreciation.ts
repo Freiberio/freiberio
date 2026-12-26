@@ -4,7 +4,7 @@
  * docs/accounting.md#assets-and-remaining-review-cases.
  */
 
-import type { Asset, Draft, Expense, Item } from "../../ledger";
+import type { Asset, ExpenseDraft, Expense, Item } from "../../ledger";
 import { ratio } from "../calculations/rounding";
 import { supported } from "./eligibility";
 import { impact, isReverse } from "./items";
@@ -15,20 +15,27 @@ import { category2026, rules2026 as rules } from "./rules";
  * postings and categories requiring separate review. Eligibility still depends on the
  * item's circumstances.
  */
-export function assetOptions(item: Item, e: Expense) {
-  const k = category2026[item.category];
-  if (typeof k === "number" || k === "review") return null;
-  const it = k === "it" || k === "peripheral" || k === "software";
+export function assetOptions(item: Item, expense: Expense) {
+  const assetCategory = category2026[item.category];
+  if (typeof assetCategory === "number" || assetCategory === "review")
+    return null;
+  const it =
+    assetCategory === "it" ||
+    assetCategory === "peripheral" ||
+    assetCategory === "software";
   // 2026, § 6(2) EStG. The thresholds use net acquisition value, while
   // the schedule below uses cost. Category eligibility is a product
   // assumption documented in docs/accounting.md.
-  const { net } = impact(item, e.status);
+  const { net } = impact(item, expense.status);
   return {
     it,
-    life: rules.life[k],
+    life: rules.life[assetCategory],
     register: net > rules.register,
-    gwg: k !== "software" && k !== "peripheral" && net <= rules.gwg,
-    standalone: k !== "peripheral",
+    gwg:
+      assetCategory !== "software" &&
+      assetCategory !== "peripheral" &&
+      net <= rules.gwg,
+    standalone: assetCategory !== "peripheral",
   };
 }
 
@@ -51,11 +58,18 @@ export function assetSchedule(asset: Asset, cost: number) {
   const result = [];
   // 2026, § 7(1) EStG. Include the acquisition month. Rounding cumulative
   // depreciation keeps the final instalment equal to the remaining cost.
-  for (let n = 0; n <= asset.years && remaining > 0; n++) {
-    const months = Math.min(12 * (n + 1) - firstMonth + 1, asset.years * 12);
+  for (
+    let yearOffset = 0;
+    yearOffset <= asset.years && remaining > 0;
+    yearOffset++
+  ) {
+    const months = Math.min(
+      12 * (yearOffset + 1) - firstMonth + 1,
+      asset.years * 12,
+    );
     const balance = cost - ratio(cost, months, asset.years * 12);
     result.push({
-      year: year + n,
+      year: year + yearOffset,
       amount: remaining - balance,
       remaining: balance,
     });
@@ -69,10 +83,14 @@ export function assetSchedule(asset: Asset, cost: number) {
  * ineligible asset blocks the bill, while ordinary purchases follow cash timing.
  * @returns A dated deduction, "review" for a blocked asset or null for a non-asset.
  */
-export function assetDeduction({ expense, assets }: Draft, item: Item, cost: number) {
+export function assetDeduction(
+  { expense, assets }: ExpenseDraft,
+  item: Item,
+  cost: number,
+) {
   const options = assetOptions(item, expense);
   if (!options) return null;
-  const asset = assets.find((a) => a.itemId === item.id);
+  const asset = assets.find((candidate) => candidate.itemId === item.id);
   if (
     !asset ||
     !asset.name.trim() ||

@@ -32,7 +32,7 @@ import {
   newExpense,
   newItem,
   taxFacts,
-  type Draft,
+  type ExpenseDraft,
   type Finance,
   type Item,
 } from "../../src/lib/ledger";
@@ -69,7 +69,7 @@ function purchase() {
     reference: "A-1",
   });
   Object.assign(expense.items[0], { category: "office", vat: "standard" });
-  const draft: Draft = {
+  const draft: ExpenseDraft = {
     expense,
     assets: [],
     payments: [makePayment(expense, expense.total)],
@@ -80,7 +80,7 @@ function purchase() {
 /** Follow the editor's two steps so a line's asset choice survives the bill update. */
 function editLine(
   data: Finance,
-  draft: Draft,
+  draft: ExpenseDraft,
   index: number,
   patch: Partial<Item>,
 ) {
@@ -153,7 +153,8 @@ test("VAT fields follow all items and keep inapplicable values when hidden", () 
     vat: "foreign",
     foreignRate: 2000,
   });
-  const review = (d: Draft) => expenseReview(data, d, { pendingFiles: false });
+  const review = (expenseDraft: ExpenseDraft) =>
+    expenseReview(data, expenseDraft, { pendingFiles: false });
   assert.equal(review(draft).needsDates, true);
   const hidden = editLine(data, draft, 0, { vat: "exempt" });
   assert.equal(review(hidden).needsDates, false);
@@ -226,7 +227,8 @@ test("asset fields survive method switches and deductions use the new schedule",
   const reduced = editLine(data, restored, 0, { deduction: 5000 });
   assert.deepEqual(reduced.assets, desk.assets);
   // March acquisition gives ten months of an eight-year schedule, in cents.
-  const review = (d: Draft) => expenseReview(data, d, { pendingFiles: false });
+  const review = (expenseDraft: ExpenseDraft) =>
+    expenseReview(data, expenseDraft, { pendingFiles: false });
   assert.equal(review(hidden).totals.depreciation, 0);
   assert.equal(review(restored).totals.depreciation, 1042);
   assert.equal(review(reduced).totals.depreciation, 521);
@@ -411,12 +413,12 @@ test("only an untouched debit can provide the full original foreign amount", () 
 test("an automatic share tracks the total until edited separately, with limits on both sides", () => {
   const { data, row } = purchase();
   const draft = expenseFromDebit(row, 11900, data.status);
-  const update = (d: Draft, total: number) =>
+  const update = (expenseDraft: ExpenseDraft, total: number) =>
     patchExpense(
-      d,
+      expenseDraft,
       data,
       { total },
-      expenseReview(data, d, { pendingFiles: false }),
+      expenseReview(data, expenseDraft, { pendingFiles: false }),
       {
         preferred: row,
         created: true,

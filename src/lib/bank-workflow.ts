@@ -139,18 +139,25 @@ export function bankNavigation(
 
 /** A transfer can explain a second bank row for an existing conversion. */
 export function relatedConversions(data: Finance, row: BankTransaction) {
-  const b = data.ledger;
-  const payments = new Map(b.payments.map((p) => [p.id, p]));
-  const currencies = new Map(data.rows.map((r) => [r.id, r.currencyCode]));
-  const targets = new Map(
-    b.matches.map((m) => [m.paymentId, currencies.get(m.bankId)]),
+  const ledger = data.ledger;
+  const payments = new Map(
+    ledger.payments.map((payment) => [payment.id, payment]),
   );
-  return b.conversions.filter((c) =>
+  const currencies = new Map(
+    data.rows.map((transaction) => [transaction.id, transaction.currencyCode]),
+  );
+  const targets = new Map(
+    ledger.matches.map((match) => [
+      match.paymentId,
+      currencies.get(match.bankId),
+    ]),
+  );
+  return ledger.conversions.filter((conversion) =>
     conversionLeg(
-      c,
-      payments.get(c.paymentId)!,
+      conversion,
+      payments.get(conversion.paymentId)!,
       row,
-      targets.get(c.paymentId)!,
+      targets.get(conversion.paymentId)!,
     ),
   );
 }
@@ -162,7 +169,7 @@ export function relatedConversions(data: Finance, row: BankTransaction) {
  */
 export function classificationReview(
   row: BankTransaction,
-  b: Ledger,
+  ledger: Ledger,
   initialEntry: Classification,
   draftEntry: Classification,
   {
@@ -193,7 +200,7 @@ export function classificationReview(
         : initialEntry,
     );
   const personal = entry.kind === "personal";
-  const maximum = personalLimit(row, b.matches);
+  const maximum = personalLimit(row, ledger.matches);
   const valid =
     !needsType &&
     validAmount &&

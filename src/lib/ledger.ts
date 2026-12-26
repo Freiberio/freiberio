@@ -347,22 +347,37 @@ export const emptyLedger = (): Ledger => ({
  * existing workspace never changes its confirmed postings.
  * @param edit - Optional proposed date to preview without changing the saved payment.
  */
-export function orderInstalments(ledger: Ledger, targets: Set<string>, edit?: Pick<Payment, "id" | "date">) {
-  const slots = new Map<string, number[]>();
-  ledger.allocations.forEach((a, index) => {
-    if (a.kind !== "invoice" || !targets.has(a.target)) return;
-    const group = slots.get(a.target) ?? [];
-    group.push(index);
-    slots.set(a.target, group);
+export function orderInstalments(
+  ledger: Ledger,
+  targets: Set<string>,
+  edit?: Pick<Payment, "id" | "date">,
+) {
+  const slotsByInvoice = new Map<string, number[]>();
+  ledger.allocations.forEach((allocation, index) => {
+    if (allocation.kind !== "invoice" || !targets.has(allocation.target))
+      return;
+    const slots = slotsByInvoice.get(allocation.target) ?? [];
+    slots.push(index);
+    slotsByInvoice.set(allocation.target, slots);
   });
-  if (![...slots.values()].some((group) => group.length > 1)) return ledger;
-  const dates = new Map(ledger.payments.map((p) => [p.id, p.date]));
-  if (edit) dates.set(edit.id, edit.date);
+  if (![...slotsByInvoice.values()].some((slots) => slots.length > 1))
+    return ledger;
+  const paymentDates = new Map(
+    ledger.payments.map((payment) => [payment.id, payment.date]),
+  );
+  if (edit) paymentDates.set(edit.id, edit.date);
   const allocations = ledger.allocations.slice();
-  for (const group of slots.values()) {
-    const ordered = group.map((i) => allocations[i]).sort((a, b) =>
-      dates.get(a.paymentId)!.localeCompare(dates.get(b.paymentId)!));
-    group.forEach((index, i) => { allocations[index] = ordered[i]; });
+  for (const slots of slotsByInvoice.values()) {
+    const ordered = slots
+      .map((slot) => allocations[slot])
+      .sort((a, b) =>
+        paymentDates
+          .get(a.paymentId)!
+          .localeCompare(paymentDates.get(b.paymentId)!),
+      );
+    slots.forEach((slot, position) => {
+      allocations[slot] = ordered[position];
+    });
   }
   return { ...ledger, allocations };
 }
@@ -370,31 +385,31 @@ export function orderInstalments(ledger: Ledger, targets: Set<string>, edit?: Pi
 /**
  * One payment per allocation keeps dates, tax review and unlinking independent. A
  * statement credit may fund several of these payments.
- * Build one balance lookup for the current allocation order. before returns
- * cumulative minor units preceding a payment, which fixes the rounding basis. A
- * cancelled receivable can still hold a customer credit.
+ * Build one balance lookup for the current allocation order. `before(paymentId)`
+ * returns the minor units already paid on the invoice, which fixes the rounding
+ * basis. A cancelled receivable can still hold a customer credit.
  */
 export function invoiceBalances(ledger: Ledger | undefined) {
   const reversals = new Set(
     ledger?.adjustments
-      ?.filter((a) => a.kind !== "details")
-      .map((a) => a.originalId),
+      ?.filter((adjustment) => adjustment.kind !== "details")
+      .map((adjustment) => adjustment.originalId),
   );
   const totals = new Map<string, number>(),
     offsets = new Map<string, number>();
   // invoicePreview needs the amount already paid immediately before each
   // instalment to reproduce its share of the frozen line totals and VAT.
-  for (const a of ledger?.allocations ?? []) {
-    if (a.kind !== "invoice") continue;
-    const before = totals.get(a.target) ?? 0;
-    offsets.set(a.paymentId, before);
-    totals.set(a.target, before + a.amount);
+  for (const allocation of ledger?.allocations ?? []) {
+    if (allocation.kind !== "invoice") continue;
+    const amountPreviouslyPaid = totals.get(allocation.target) ?? 0;
+    offsets.set(allocation.paymentId, amountPreviouslyPaid);
+    totals.set(allocation.target, amountPreviouslyPaid + allocation.amount);
   }
   return {
-    before: (payment: string) => offsets.get(payment) ?? 0,
-    balance: (id: string, total: number) => {
-      const received = totals.get(id) ?? 0;
-      const cancelled = reversals.has(id);
+    before: (paymentId: string) => offsets.get(paymentId) ?? 0,
+    balance: (invoiceId: string, total: number) => {
+      const received = totals.get(invoiceId) ?? 0;
+      const cancelled = reversals.has(invoiceId);
       // Cancellation ends the receivable. Cash already received is still
       // a credit until separately resolved. No refund is implied here.
       const outstanding = cancelled ? 0 : total - received;
@@ -453,7 +468,7 @@ export type ExpensePayment = Payment & { links: BankMatch[] };
  * A complete expense edit assembled from several ledger collections. Clone before
  * editing because some records may still be shared.
  */
-export type Draft = {
+export type ExpenseDraft = {
   expense: Expense;
   assets: Asset[];
   payments: ExpensePayment[];
@@ -466,12 +481,20 @@ export type Draft = {
  * optional fields. The order of the remaining keys, items, assets and
  * payments matters here. See docs/architecture.md#comparing-saved-records.
  */
-export function taxFacts(d: Draft) {
-  const { notes, documents, external, feeStatementKept, confirmed, rule, ...facts } = d.expense;
+export function taxFacts(expenseDraft: ExpenseDraft) {
+  const {
+    notes,
+    documents,
+    external,
+    feeStatementKept,
+    confirmed,
+    rule,
+    ...facts
+  } = expenseDraft.expense;
   return JSON.stringify({
     ...facts,
-    assets: d.assets,
-    payments: d.payments.map(({ links, ...p }) => p),
+    assets: expenseDraft.assets,
+    payments: expenseDraft.payments.map(({ links, ...payment }) => payment),
   });
 }
 
@@ -480,28 +503,30 @@ export function taxFacts(d: Draft) {
  * drafts. Rebuild after a mutation unless the operation explicitly needs the prior
  * links.
  */
-export function indexLedger(b: Ledger) {
+export function indexLedger(ledger: Ledger) {
   const links = new Map<string, BankMatch[]>();
-  for (const m of b.matches) {
-    const list = links.get(m.paymentId) ?? [];
-    list.push(m);
-    links.set(m.paymentId, list);
+  for (const match of ledger.matches) {
+    const list = links.get(match.paymentId) ?? [];
+    list.push(match);
+    links.set(match.paymentId, list);
   }
-  const targets = new Map(b.allocations.map((a) => [a.paymentId, a]));
+  const targets = new Map(
+    ledger.allocations.map((allocation) => [allocation.paymentId, allocation]),
+  );
   const payments = new Map<string, ExpensePayment[]>();
-  for (const p of b.payments) {
-    const a = targets.get(p.id);
-    if (a?.kind !== "expense") continue;
-    const list = payments.get(a.target) ?? [];
-    list.push({ ...p, links: links.get(p.id) ?? [] });
-    payments.set(a.target, list);
+  for (const payment of ledger.payments) {
+    const allocation = targets.get(payment.id);
+    if (allocation?.kind !== "expense") continue;
+    const list = payments.get(allocation.target) ?? [];
+    list.push({ ...payment, links: links.get(payment.id) ?? [] });
+    payments.set(allocation.target, list);
   }
-  const assets = new Map(b.assets.map((a) => [a.itemId, a]));
-  function draft(e: Expense): Draft {
+  const assets = new Map(ledger.assets.map((asset) => [asset.itemId, asset]));
+  function draft(expense: Expense): ExpenseDraft {
     return {
-      expense: e,
-      assets: e.items.flatMap((i) => assets.get(i.id) ?? []),
-      payments: payments.get(e.id) ?? [],
+      expense,
+      assets: expense.items.flatMap((item) => assets.get(item.id) ?? []),
+      payments: payments.get(expense.id) ?? [],
     };
   }
   return { draft, links, targets };
@@ -511,17 +536,27 @@ export function indexLedger(b: Ledger) {
  * Assemble one bill with its assets and linked payments. Use indexLedger once for a
  * list of bills.
  */
-export function draftOf(b: Ledger, e: Expense) {
-  return indexLedger(b).draft(e);
+export function draftOf(ledger: Ledger, expense: Expense) {
+  return indexLedger(ledger).draft(expense);
 }
 
 /**
  * Determine what an individual match may undo from its recorded origin, coverage and
  * surviving dependencies. Old matches without an origin keep the payment.
  */
-export function expenseMatchUndo(d: Draft, payment: ExpensePayment, match: BankMatch) {
-  const removePayment = !!match.created && payment.links.length === 1 && match.amount === payment.amount;
-  const deleteExpense = removePayment && match.created === "expense" && d.payments.length === 1;
+export function expenseMatchUndo(
+  expenseDraft: ExpenseDraft,
+  payment: ExpensePayment,
+  match: BankMatch,
+) {
+  const removePayment =
+    !!match.created &&
+    payment.links.length === 1 &&
+    match.amount === payment.amount;
+  const deleteExpense =
+    removePayment &&
+    match.created === "expense" &&
+    expenseDraft.payments.length === 1;
   return { removePayment, deleteExpense };
 }
 
@@ -533,8 +568,13 @@ export function feeCategory(category: Item["category"]) {
  * Require every line to be a fee recorded without VAT before accepting the special
  * statement evidence route.
  */
-export function exemptFee(e: Expense) {
-  return e.items.length > 0 && e.items.every((i) => feeCategory(i.category) && i.vat === "exempt");
+export function exemptFee(expense: Expense) {
+  return (
+    expense.items.length > 0 &&
+    expense.items.every(
+      (item) => feeCategory(item.category) && item.vat === "exempt",
+    )
+  );
 }
 
 /**
@@ -543,40 +583,64 @@ export function exemptFee(e: Expense) {
  * @returns A lookup that can check proposed links on a draft against this snapshot.
  */
 export function feeStatementIndex({ ledger, rows }: Finance) {
-  const bank = new Map(rows.map((r) => [r.id, r]));
-  const credits = new Map(ledger.matches.map((m) => [m.paymentId, bank.get(m.bankId)]));
-  const conversions = new Map(ledger.conversions.map((c) => [c.id, c]));
+  const bank = new Map(rows.map((row) => [row.id, row]));
+  const credits = new Map(
+    ledger.matches.map((match) => [match.paymentId, bank.get(match.bankId)]),
+  );
+  const conversions = new Map(
+    ledger.conversions.map((conversion) => [conversion.id, conversion]),
+  );
   const charges = new Map<string, BankTransaction>();
-  for (const c of ledger.conversions) {
-    if (!c.feeExpense || !c.fee) continue;
-    const credit = credits.get(c.paymentId);
-    if (credit?.fee?.amount === c.fee && credit.fee.currency === c.feeCurrency)
-      charges.set(c.feeExpense, credit);
+  for (const conversion of ledger.conversions) {
+    if (!conversion.feeExpense || !conversion.fee) continue;
+    const credit = credits.get(conversion.paymentId);
+    if (
+      credit?.fee?.amount === conversion.fee &&
+      credit.fee.currency === conversion.feeCurrency
+    )
+      charges.set(conversion.feeExpense, credit);
   }
   // An explicitly linked fee debit on the source account is also evidence.
-  const payments = new Map(ledger.payments.map((p) => [p.id, p]));
+  const payments = new Map(
+    ledger.payments.map((payment) => [payment.id, payment]),
+  );
   for (const entry of ledger.classifications) {
     if (!entry.conversionId) continue;
-    const c = conversions.get(entry.conversionId);
-    if (!c?.feeExpense) continue;
-    const payment = payments.get(c.paymentId);
-    const credit = credits.get(c.paymentId);
+    const conversion = conversions.get(entry.conversionId);
+    if (!conversion?.feeExpense) continue;
+    const payment = payments.get(conversion.paymentId);
+    const credit = credits.get(conversion.paymentId);
     const row = bank.get(entry.bankId);
-    if (row && credit && payment && conversionLeg(c, payment, row, credit.currencyCode) === "fee")
-      charges.set(c.feeExpense, row);
+    if (
+      row &&
+      credit &&
+      payment &&
+      conversionLeg(conversion, payment, row, credit.currencyCode) === "fee"
+    )
+      charges.set(conversion.feeExpense, row);
   }
-  return ({ expense: e, payments }: Draft): BankTransaction | undefined => {
-    if (!exemptFee(e) || payments.length !== 1) return;
+  return ({ expense, payments }: ExpenseDraft): BankTransaction | undefined => {
+    if (!exemptFee(expense) || payments.length !== 1) return;
     const [payment] = payments;
-    if (payment.amount !== e.total || payment.currency !== e.currency) return;
-    if (payment.method === "conversion") return charges.get(e.id);
+    if (
+      payment.amount !== expense.total ||
+      payment.currency !== expense.currency
+    )
+      return;
+    if (payment.method === "conversion") return charges.get(expense.id);
     // A standalone fee must account for the entire debit, not just a
     // manually allocated share of a larger purchase.
     if (payment.method !== "bank" || payment.links.length !== 1) return;
     const [link] = payment.links;
     const row = bank.get(link.bankId);
-    if (row && row.currencyCode === e.currency && row.amountMinor === -e.total &&
-        link.amount === e.total && link.bankAmount === e.total) return row;
+    if (
+      row &&
+      row.currencyCode === expense.currency &&
+      row.amountMinor === -expense.total &&
+      link.amount === expense.total &&
+      link.bankAmount === expense.total
+    )
+      return row;
   };
 }
 
@@ -584,23 +648,30 @@ export function feeStatementIndex({ ledger, rows }: Finance) {
  * Apply the app’s rent and fee exceptions to the evidence check. Legal sufficiency of
  * the records remains a separate review.
  */
-export function receiptOptional(e: Expense, statement?: BankTransaction) {
-  return (e.items.length > 0 && e.items.every((item) => item.category === "homeRent")) ||
-    (exemptFee(e) && (!!statement || !!e.feeStatementKept));
+export function receiptOptional(expense: Expense, statement?: BankTransaction) {
+  return (
+    (expense.items.length > 0 &&
+      expense.items.every((item) => item.category === "homeRent")) ||
+    (exemptFee(expense) && (!!statement || !!expense.feeStatementKept))
+  );
 }
 
 /**
  * Choose the evidence label and missing-proof status used by the editor and tax
  * preview. Supply the verified statement when one qualifies.
  */
-export function evidence(e: Expense, statement?: BankTransaction) {
-  if (e.documents.length) return "Receipt uploaded" as const;
-  if (e.external && e.reference.trim()) return "Evidence stored externally" as const;
-  if (exemptFee(e)) {
+export function evidence(expense: Expense, statement?: BankTransaction) {
+  if (expense.documents.length) return "Receipt uploaded" as const;
+  if (expense.external && expense.reference.trim())
+    return "Evidence stored externally" as const;
+  if (exemptFee(expense)) {
     if (statement) return "Linked bank statement" as const;
-    if (e.feeStatementKept) return "Fee statement kept separately" as const;
+    if (expense.feeStatementKept)
+      return "Fee statement kept separately" as const;
   }
-  return receiptOptional(e) ? "Receipt optional" as const : "Missing evidence" as const;
+  return receiptOptional(expense)
+    ? ("Receipt optional" as const)
+    : ("Missing evidence" as const);
 }
 
 /**
@@ -608,13 +679,18 @@ export function evidence(e: Expense, statement?: BankTransaction) {
  * bill can still have an open bank match.
  */
 export function progress(payments: ExpensePayment[], total: number) {
-  const paid = payments.reduce((sum, p) => sum + p.amount, 0);
+  const paid = payments.reduce((sum, payment) => sum + payment.amount, 0);
   // "open" is the paid amount still awaiting a statement match, in bill
   // currency. "remaining" below is the amount still owed to the supplier.
   const open = payments.reduce(
-    (sum, p) =>
-      p.method === "bank"
-        ? sum + p.amount - p.links.reduce((s, m) => s + m.amount, 0)
+    (sum, payment) =>
+      payment.method === "bank"
+        ? sum +
+          payment.amount -
+          payment.links.reduce(
+            (linkedAmount, match) => linkedAmount + match.amount,
+            0,
+          )
         : sum,
     0,
   );
@@ -633,12 +709,15 @@ export function progress(payments: ExpensePayment[], total: number) {
  * Return the positive amount already consumed on each statement row. A foreign
  * payment's amount is in the wrong currency for this limit.
  */
-export function bankBalances(b: Ledger) {
+export function bankBalances(ledger: Ledger) {
   const used = new Map<string, number>();
-  for (const m of b.matches)
-    used.set(m.bankId, (used.get(m.bankId) ?? 0) + m.bankAmount);
-  for (const c of b.classifications)
-    used.set(c.bankId, (used.get(c.bankId) ?? 0) + c.amount);
+  for (const match of ledger.matches)
+    used.set(match.bankId, (used.get(match.bankId) ?? 0) + match.bankAmount);
+  for (const classification of ledger.classifications)
+    used.set(
+      classification.bankId,
+      (used.get(classification.bankId) ?? 0) + classification.amount,
+    );
   return used;
 }
 
@@ -655,21 +734,26 @@ export type AllocationIssue =
  */
 export function expenseAllocations(
   data: Finance,
-  { expense, payments }: Draft,
+  { expense, payments }: ExpenseDraft,
 ) {
   const used = bankBalances(data.ledger);
   const savedPayments = draftOf(data.ledger, expense).payments;
   const sharedPayments = new Set(
-    savedPayments.filter((p) => p.links.length > 1).map((p) => p.id),
+    savedPayments
+      .filter((payment) => payment.links.length > 1)
+      .map((payment) => payment.id),
   );
-  for (const p of savedPayments)
-    for (const l of p.links)
-      used.set(l.bankId, (used.get(l.bankId) ?? 0) - l.bankAmount);
+  for (const payment of savedPayments)
+    for (const link of payment.links)
+      used.set(link.bankId, (used.get(link.bankId) ?? 0) - link.bankAmount);
   const allocated = new Map<string, number>();
-  for (const p of payments)
-    for (const l of p.links) {
-      used.set(l.bankId, (used.get(l.bankId) ?? 0) + l.bankAmount);
-      allocated.set(l.bankId, (allocated.get(l.bankId) ?? 0) + l.bankAmount);
+  for (const payment of payments)
+    for (const link of payment.links) {
+      used.set(link.bankId, (used.get(link.bankId) ?? 0) + link.bankAmount);
+      allocated.set(
+        link.bankId,
+        (allocated.get(link.bankId) ?? 0) + link.bankAmount,
+      );
     }
   const balance = (row: BankTransaction) =>
     -row.amountMinor - (used.get(row.id) ?? 0);
@@ -687,51 +771,59 @@ export function expenseAllocations(
     const maximum = Math.max(0, amount + remaining);
     return { kind: "limit", maximum, excess: amount - maximum, currency };
   }
-  for (const p of payments) {
-    const paymentIssue = limit(p.amount, state.remaining, p.currency);
-    if (paymentIssue) paymentIssues.set(p.id, paymentIssue);
-    const available = p.amount - p.links.reduce((s, l) => s + l.amount, 0);
+  for (const payment of payments) {
+    const paymentIssue = limit(
+      payment.amount,
+      state.remaining,
+      payment.currency,
+    );
+    if (paymentIssue) paymentIssues.set(payment.id, paymentIssue);
+    const paymentRemaining =
+      payment.amount -
+      payment.links.reduce((sum, link) => sum + link.amount, 0);
     const seen = new Set<string>();
-    for (const l of p.links) {
-      const row = rows.get(l.bankId);
+    for (const link of payment.links) {
+      const row = rows.get(link.bankId);
       if (
         !row ||
         row.amountMinor >= 0 ||
-        p.method !== "bank" ||
-        seen.has(l.bankId)
+        payment.method !== "bank" ||
+        seen.has(link.bankId)
       ) {
-        linkIssues.set(l.id, { kind: "link" });
+        linkIssues.set(link.id, { kind: "link" });
         continue;
       }
-      seen.add(l.bankId);
-      const same = p.currency === row.currencyCode;
+      seen.add(link.bankId);
+      const sameCurrency = payment.currency === row.currencyCode;
       const issue =
         limit(
-          l.amount,
-          same ? Math.min(available, balance(row)) : available,
-          p.currency,
-        ) ?? limit(l.bankAmount, balance(row), row.currencyCode);
-      if (issue) linkIssues.set(l.id, issue);
-      else if (same) {
-        if (l.amount !== l.bankAmount || l.rate !== "1")
-          linkIssues.set(l.id, { kind: "link" });
+          link.amount,
+          sameCurrency
+            ? Math.min(paymentRemaining, balance(row))
+            : paymentRemaining,
+          payment.currency,
+        ) ?? limit(link.bankAmount, balance(row), row.currencyCode);
+      if (issue) linkIssues.set(link.id, issue);
+      else if (sameCurrency) {
+        if (link.amount !== link.bankAmount || link.rate !== "1")
+          linkIssues.set(link.id, { kind: "link" });
       } else {
         try {
           const expected = convert(
-            l.amount,
-            p.currency,
+            link.amount,
+            payment.currency,
             row.currencyCode,
-            l.rate,
+            link.rate,
           );
-          if (!expected) linkIssues.set(l.id, { kind: "rate" });
-          else if (expected !== l.bankAmount)
-            linkIssues.set(l.id, {
+          if (!expected) linkIssues.set(link.id, { kind: "rate" });
+          else if (expected !== link.bankAmount)
+            linkIssues.set(link.id, {
               kind: "conversion",
               expected,
               currency: row.currencyCode,
             });
         } catch {
-          linkIssues.set(l.id, { kind: "rate" });
+          linkIssues.set(link.id, { kind: "rate" });
         }
       }
     }
@@ -777,16 +869,21 @@ export function matchesStatement(
  * are reconciliation links only. They never create a second payment.
  */
 export function conversionLeg(
-  c: Conversion,
-  p: Payment,
-  r: BankTransaction,
+  conversion: Conversion,
+  payment: Payment,
+  row: BankTransaction,
   bankCurrency: CurrencyCode,
 ) {
-  if (c.fee === null || p.currency !== r.currencyCode || p.currency === bankCurrency) return null;
-  const fee = c.feeCurrency === p.currency ? c.fee : 0;
-  if (r.amountMinor === p.amount) return "receipt";
-  if (r.amountMinor === fee - p.amount) return "exchange";
-  if (fee && r.amountMinor === -fee) return "fee";
+  if (
+    conversion.fee === null ||
+    payment.currency !== row.currencyCode ||
+    payment.currency === bankCurrency
+  )
+    return null;
+  const fee = conversion.feeCurrency === payment.currency ? conversion.fee : 0;
+  if (row.amountMinor === payment.amount) return "receipt";
+  if (row.amountMinor === fee - payment.amount) return "exchange";
+  if (fee && row.amountMinor === -fee) return "fee";
   return null;
 }
 
@@ -795,11 +892,11 @@ export function conversionLeg(
  * and never establish a payment.
  */
 export function matchReasons(
-  e: Expense,
-  ps: ExpensePayment[],
+  expense: Expense,
+  payments: ExpensePayment[],
   row: BankTransaction,
 ) {
-  const tx = (
+  const statementText = (
     row.description +
     " " +
     (row.counterparty ?? "") +
@@ -807,26 +904,39 @@ export function matchReasons(
     (row.reference ?? "")
   ).toLowerCase();
   const amount = Math.abs(row.amountMinor);
-  const { remaining } = progress(ps, e.total);
-  const pending = ps.filter(
-    (p) =>
-      p.method === "bank" &&
-      p.links.reduce((s, l) => s + l.amount, 0) < p.amount,
+  const { remaining } = progress(payments, expense.total);
+  const pending = payments.filter(
+    (payment) =>
+      payment.method === "bank" &&
+      payment.links.reduce((sum, link) => sum + link.amount, 0) <
+        payment.amount,
   );
   const reasons: [Message, number][] = [];
   if (
-    row.currencyCode === e.currency &&
+    row.currencyCode === expense.currency &&
     (remaining === amount ||
       pending.some(
-        (p) => p.amount - p.links.reduce((s, l) => s + l.amount, 0) === amount,
+        (payment) =>
+          payment.amount -
+            payment.links.reduce((sum, link) => sum + link.amount, 0) ===
+          amount,
       ))
   )
     reasons.push(["Amount matches", 4]);
-  if (pending.some((p) => p.date === row.date) || row.date === e.date)
+  if (
+    pending.some((payment) => payment.date === row.date) ||
+    row.date === expense.date
+  )
     reasons.push(["Date matches", 2]);
-  if (e.supplier && tx.includes(e.supplier.toLowerCase()))
+  if (
+    expense.supplier &&
+    statementText.includes(expense.supplier.toLowerCase())
+  )
     reasons.push(["Supplier matches", 2]);
-  if (e.reference && tx.includes(e.reference.toLowerCase()))
+  if (
+    expense.reference &&
+    statementText.includes(expense.reference.toLowerCase())
+  )
     reasons.push(["Reference matches", 5]);
   return reasons;
 }
@@ -836,11 +946,14 @@ export function matchReasons(
  * aligned.
  */
 export function matchScore(
-  e: Expense,
-  ps: ExpensePayment[],
+  expense: Expense,
+  payments: ExpensePayment[],
   row: BankTransaction,
 ) {
-  return matchReasons(e, ps, row).reduce((s, [, weight]) => s + weight, 0);
+  return matchReasons(expense, payments, row).reduce(
+    (score, [, weight]) => score + weight,
+    0,
+  );
 }
 
 /** Create a line with a fresh ID for a gross amount in bill minor units. */
@@ -896,7 +1009,7 @@ export function newExpense(
  * statement. Keep weaker candidates available for manual review.
  */
 export function invoiceCredits(data: Finance, id: string) {
-  const invoice = data.invoices.find((i) => i.id === id);
+  const invoice = data.invoices.find((candidate) => candidate.id === id);
   if (!invoice) return [];
   const { outstanding } = invoiceBalances(data.ledger).balance(
     id,

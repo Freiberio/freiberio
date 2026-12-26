@@ -15,7 +15,7 @@ import {
   feeStatementIndex,
   indexLedger,
   type BankSaveResult,
-  type Draft,
+  type ExpenseDraft,
   type Ledger,
 } from "../ledger";
 import { finance } from "../ledger-validation";
@@ -33,7 +33,11 @@ type BillsCommand = Extract<BankCommand, { action: "bills" }>;
  * Archive the original draft and free its allocations for the replacement. A payment
  * shared by several debits must survive until those links are resolved.
  */
-function detachForEdit(ledger: Ledger, previous: Draft, replacement: Draft) {
+function detachForEdit(
+  ledger: Ledger,
+  previous: ExpenseDraft,
+  replacement: ExpenseDraft,
+) {
   const { expense, payments } = previous;
   const retained = new Set(replacement.payments.map((payment) => payment.id));
   if (
@@ -59,7 +63,7 @@ function detachForEdit(ledger: Ledger, previous: Draft, replacement: Draft) {
 function saveExpensePayments(
   ledger: Ledger,
   command: ExpenseCommand,
-  previous: Draft | null,
+  previous: ExpenseDraft | null,
   targets: ReturnType<typeof indexLedger>["targets"],
 ) {
   const saved = new Map(
@@ -164,7 +168,7 @@ export function saveExpense(
  * Archive and remove the bill, assets and payment links. Conversion fees must be
  * removed through their parent settlement.
  */
-function removeExpenseDraft(ledger: Ledger, draft: Draft) {
+function removeExpenseDraft(ledger: Ledger, draft: ExpenseDraft) {
   const { expense, payments, assets } = draft;
   if (ledger.conversions.some((sale) => sale.feeExpense === expense.id))
     invalid("Reverse the bank conversion to change this fee or its payment.");
@@ -272,7 +276,7 @@ export function unlinkExpensePayment(
 function linkBillShare(
   ledger: Ledger,
   row: BankTransaction,
-  draft: Draft,
+  draft: ExpenseDraft,
   share: BillShare,
 ) {
   const { expense } = draft;

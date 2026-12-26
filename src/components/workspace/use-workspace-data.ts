@@ -65,10 +65,12 @@ export function useWorkspaceData(query: string, onTimerStart: () => void) {
       if (requestId !== latestFetch.current) return;
       if (!response.ok) throw new Error(body.error);
       setData(body);
-    } catch (e) {
+    } catch (cause) {
       if (requestId === latestFetch.current)
         setError(
-          e instanceof Error ? e.message : "Could not load your workspace.",
+          cause instanceof Error
+            ? cause.message
+            : "Could not load your workspace.",
         );
     } finally {
       if (requestId === latestFetch.current) setLoading(false);
@@ -133,8 +135,8 @@ export function useWorkspaceData(query: string, onTimerStart: () => void) {
       signalOtherTabs();
       setNotice(savedMessage(body.action));
       return true;
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to save.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to save.");
       return false;
     } finally {
       setBusy(false);

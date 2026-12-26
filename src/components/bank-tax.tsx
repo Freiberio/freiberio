@@ -15,7 +15,7 @@ import {
   bankBalances,
   type Finance,
   type Classification,
-  type Draft,
+  type ExpenseDraft,
 } from "@/lib/ledger";
 import { FileCheck2, FileUp, Wallet } from "lucide-react";
 import { type BankTransaction } from "@/lib/bank";
@@ -63,7 +63,9 @@ export function Classification({
   const replacing =
     workflow.mode === "reclassify"
       ? snapshot.ledger.classifications.find(
-          (x) => x.bankId === row.id && x.kind === "personal",
+          (classification) =>
+            classification.bankId === row.id &&
+            classification.kind === "personal",
         )
       : undefined;
   const data = useMemo(
@@ -74,7 +76,7 @@ export function Classification({
             ledger: {
               ...snapshot.ledger,
               classifications: snapshot.ledger.classifications.filter(
-                (c) => c !== replacing,
+                (classification) => classification !== replacing,
               ),
             },
           }
@@ -84,19 +86,19 @@ export function Classification({
   const actions: Actions = replacing
     ? {
         ...original,
-        save: (request, files) =>
+        save: (command, files) =>
           original.save(
-            request.action === "expense" ||
-              request.action === "receipt" ||
-              request.action === "allocate"
-              ? { ...request, replacePersonal: replacing.id }
-              : request,
+            command.action === "expense" ||
+              command.action === "receipt" ||
+              command.action === "allocate"
+              ? { ...command, replacePersonal: replacing.id }
+              : command,
             files,
           ),
       }
     : original;
-  const b = data.ledger;
-  const used = bankBalances(b).get(row.id) ?? 0;
+  const ledger = data.ledger;
+  const used = bankBalances(ledger).get(row.id) ?? 0;
   const remaining = Math.abs(row.amountMinor) - used;
   const outgoing = row.amountMinor < 0;
   const task = initialBankTask(workflow, outgoing, used);
@@ -105,11 +107,13 @@ export function Classification({
   const [mode, show] = useState<BankMode>(task.mode);
   const [incomeFlow, setIncomeFlow] = useState(initial === "income");
   const [selected, selectLink] = useState(task.selected);
-  const [draft, edit] = useState<Draft | undefined>(() => {
+  const [draft, edit] = useState<ExpenseDraft | undefined>(() => {
     if (initial === "create" && outgoing && remaining > 0) return create();
     if (workflow.mode === "edit") {
-      const e = b.expenses.find((e) => e.id === workflow.expenseId);
-      if (e) return draftOf(b, e);
+      const expense = ledger.expenses.find(
+        (candidate) => candidate.id === workflow.expenseId,
+      );
+      if (expense) return draftOf(ledger, expense);
     }
   });
 
@@ -121,7 +125,7 @@ export function Classification({
   );
   const {
     entry,
-    saved: c,
+    saved: savedClassification,
     initialEntry,
     personal,
     maximum,
@@ -134,17 +138,25 @@ export function Classification({
     setValidAmount,
   } = direct;
   const money = (value: number) => formatCurrency(value, row.currencyCode);
-  const links = b.matches.filter((m) => m.bankId === row.id);
+  const links = ledger.matches.filter((match) => match.bankId === row.id);
   const invoices = links.flatMap((link) =>
-    b.allocations.filter(
-      (a) => a.paymentId === link.paymentId && a.kind === "invoice",
+    ledger.allocations.filter(
+      (allocation) =>
+        allocation.paymentId === link.paymentId &&
+        allocation.kind === "invoice",
     ),
   );
   const conversions = useMemo(() => relatedConversions(data, row), [data, row]);
-  const { index, linksByRow } = useMemo(() => allocationIndex(b, t), [b, t]);
-  const existing = useMemo(() => b.expenses.map(index.draft), [b, index]);
+  const { index, linksByRow } = useMemo(
+    () => allocationIndex(ledger, t),
+    [ledger, t],
+  );
+  const existing = useMemo(
+    () => ledger.expenses.map(index.draft),
+    [ledger, index],
+  );
   const shares = linksByRow.get(row.id) ?? [];
-  const mixed = shares.length > 0 && c?.kind === "personal";
+  const mixed = shares.length > 0 && savedClassification?.kind === "personal";
   const split =
     shares.length > 0 && (mixed || shares.length > 1 || remaining > 0);
   const availableRow = useMemo(
@@ -160,8 +172,10 @@ export function Classification({
     );
   }
 
-  function propose(d: Draft, paymentId?: string) {
-    actions.guard(() => edit(proposeExpenseLink(d, row, remaining, paymentId)));
+  function propose(expenseDraft: ExpenseDraft, paymentId?: string) {
+    actions.guard(() =>
+      edit(proposeExpenseLink(expenseDraft, row, remaining, paymentId)),
+    );
   }
 
   const pairs = useMemo(
@@ -170,11 +184,13 @@ export function Classification({
   );
   function breakdown(parts: BillShare[]) {
     return parts.map((part) => {
-      const e = b.expenses.find((e) => e.id === part.expenseId)!;
+      const expense = ledger.expenses.find(
+        (candidate) => candidate.id === part.expenseId,
+      )!;
       return (
-        <div key={e.id}>
-          {e.supplier} · {e.reference} · {formatDay(e.date)} ·{" "}
-          {formatRate(part.amount, e.currency)} ·{" "}
+        <div key={expense.id}>
+          {expense.supplier} · {expense.reference} · {formatDay(expense.date)} ·{" "}
+          {formatRate(part.amount, expense.currency)} ·{" "}
           {t(
             part.paymentId
               ? "Link to recorded payment"
@@ -185,7 +201,8 @@ export function Classification({
     });
   }
   const isNewExpense =
-    draft && !b.expenses.some((e) => e.id === draft.expense.id);
+    draft &&
+    !ledger.expenses.some((expense) => expense.id === draft.expense.id);
   const suggestedPair = pairs.length === 1 ? pairs[0] : undefined;
   const suggestions = pairs.length > 0 && (
     <div className="bank-suggestions">
@@ -272,10 +289,14 @@ export function Classification({
       remaining={
         editingPersonal ? (valid ? maximum - entry.amount : null) : remaining
       }
-      personal={editingPersonal ? { ...entry, confirmed: preserved } : c}
+      personal={
+        editingPersonal
+          ? { ...entry, confirmed: preserved }
+          : savedClassification
+      }
       edit={
         mode === "choose" || editingPersonal
-          ? (e) => selectAllocation(() => edit(index.draft(e)))
+          ? (expense) => selectAllocation(() => edit(index.draft(expense)))
           : undefined
       }
       unlink={(id) =>
@@ -313,23 +334,27 @@ export function Classification({
       {t("Select a payment")}
       <select
         value={selected || invoices[0].paymentId}
-        onChange={(e) => {
-          const key = e.target.value;
+        onChange={(event) => {
+          const key = event.target.value;
           if (mode === "reverse") selectLink(key);
           else actions.guard(() => selectLink(key));
         }}
       >
-        {invoices.map((a) => (
-          <option key={a.paymentId} value={a.paymentId}>
-            {data.invoices.find((i) => i.id === a.target)?.number} ·{" "}
-            {formatCurrency(a.amount, row.currencyCode)}
+        {invoices.map((allocation) => (
+          <option key={allocation.paymentId} value={allocation.paymentId}>
+            {
+              data.invoices.find((invoice) => invoice.id === allocation.target)
+                ?.number
+            } ·{" "}
+            {formatCurrency(allocation.amount, row.currencyCode)}
           </option>
         ))}
       </select>
     </label>
   );
   const selectedPayments = invoices.filter(
-    (a) => a.paymentId === (selected || invoices[0].paymentId),
+    (allocation) =>
+      allocation.paymentId === (selected || invoices[0].paymentId),
   );
 
   const navigation = bankNavigation(initial, mode, {
@@ -343,8 +368,10 @@ export function Classification({
     mode === "choose" &&
     invoices.length === 1 &&
     !remaining &&
-    b.payments.some(
-      (p) => p.id === invoices[0].paymentId && p.currency !== row.currencyCode,
+    ledger.payments.some(
+      (payment) =>
+        payment.id === invoices[0].paymentId &&
+        payment.currency !== row.currencyCode,
     );
 
   function title() {
@@ -358,7 +385,8 @@ export function Classification({
       return t(mixed ? "Remove personal allocation" : "Clear classification");
     if (split && (mode === "direct" || mode === "choose"))
       return t("Edit split");
-    if (mode === "direct" && c) return t("Edit classification");
+    if (mode === "direct" && savedClassification)
+      return t("Edit classification");
     if (mode === "direct" && initial !== "income")
       return t(directTypes[entry.kind]);
     if (mode === "link") return t("Link to an existing expense");
@@ -377,7 +405,7 @@ export function Classification({
     if (replacing) return t("Reclassify");
     if (navigation.sale)
       return t(
-        b.conversions.find(
+        ledger.conversions.find(
           (item) => item.paymentId === (selected || invoices[0]?.paymentId),
         )?.confirmed
           ? "Payment details"
@@ -504,7 +532,7 @@ export function Classification({
                 onClick={() =>
                   actions.save({
                     action: "bills",
-                    revision: b.revision,
+                    revision: ledger.revision,
                     bankId: row.id,
                     parts: pair,
                   })
@@ -556,15 +584,17 @@ export function Classification({
                 </div>
               ))}
             {paymentPicker}
-            {selectedPayments.map((a) => {
-              const conversion = b.conversions.find(
-                (x) => x.paymentId === a.paymentId,
+            {selectedPayments.map((allocation) => {
+              const conversion = ledger.conversions.find(
+                (candidate) => candidate.paymentId === allocation.paymentId,
               )!;
-              const i = data.invoices.find((i) => i.id === a.target)!;
+              const invoice = data.invoices.find(
+                (candidate) => candidate.id === allocation.target,
+              )!;
               return (
                 <RecordedSale
-                  key={a.id}
-                  invoice={i}
+                  key={allocation.id}
+                  invoice={invoice}
                   data={data}
                   row={row}
                   actions={actions}
@@ -572,7 +602,9 @@ export function Classification({
                   unlink={() => {
                     actions.guard(() => show("reverse"));
                   }}
-                  edit={(d) => actions.guard(() => edit(d))}
+                  edit={(expenseDraft) =>
+                    actions.guard(() => edit(expenseDraft))
+                  }
                 />
               );
             })}
@@ -594,7 +626,7 @@ export function Classification({
                 >
                   {t("Link to an existing expense")}
                 </button>
-                {!c && (
+                {!savedClassification && (
                   <button
                     className="button secondary"
                     disabled={actions.busy}
@@ -651,15 +683,17 @@ export function Classification({
                 </button>
               </div>
             )}
-            {!mixed && (!used || c) && (
+            {!mixed && (!used || savedClassification) && (
               <button
                 className="button secondary"
                 onClick={() => show("direct")}
               >
-                {c ? t(directTypes[c.kind]) : t("Other classifications")}
+                {savedClassification
+                  ? t(directTypes[savedClassification.kind])
+                  : t("Other classifications")}
               </button>
             )}
-            {!mixed && c && (
+            {!mixed && savedClassification && (
               <button
                 className="button secondary"
                 disabled={actions.busy}
@@ -784,21 +818,23 @@ export function Classification({
             conversions={conversions}
           />
         )}
-        {mode === "clear" && c && (
+        {mode === "clear" && savedClassification && (
           <>
             <strong>
-              {t(directTypes[c.kind])} ·{" "}
-              {formatRate(c.amount, row.currencyCode)}
+              {t(directTypes[savedClassification.kind])} ·{" "}
+              {formatRate(savedClassification.amount, row.currencyCode)}
             </strong>
             {mixed && (
               <p>
                 {t(
                   "This frees {amount} to link another expense. Existing payments and receipts stay linked.",
-                  { amount: money(c.amount) },
+                  { amount: money(savedClassification.amount) },
                 )}
               </p>
             )}
-            {c.confirmed && <p className="posting-warning">{personalEffect}</p>}
+            {savedClassification.confirmed && (
+              <p className="posting-warning">{personalEffect}</p>
+            )}
             <div className="modal-footer">
               <button
                 type="button"
@@ -836,7 +872,7 @@ export function Classification({
                 actions.save({
                   action: "remove",
                   id: row.id,
-                  revision: b.revision,
+                  revision: ledger.revision,
                 })
               }
             >
@@ -855,17 +891,24 @@ export function Classification({
         {mode === "reverse" && (
           <>
             {paymentPicker}
-            {selectedPayments.map((a) => (
+            {selectedPayments.map((allocation) => (
               <ReverseSale
-                key={a.id}
+                key={allocation.id}
                 available={remaining}
                 data={data}
                 row={row}
                 actions={actions}
-                invoice={data.invoices.find((i) => i.id === a.target)!}
-                conversion={b.conversions.find(
-                  (x) => x.paymentId === a.paymentId,
-                )!}
+                invoice={
+                  data.invoices.find(
+                    (invoice) => invoice.id === allocation.target,
+                  )!
+                }
+                conversion={
+                  ledger.conversions.find(
+                    (conversion) =>
+                      conversion.paymentId === allocation.paymentId,
+                  )!
+                }
               />
             ))}
           </>

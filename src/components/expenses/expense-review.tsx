@@ -39,19 +39,19 @@ function ExpenseBreakdown({
   return (
     <details className="tax-impact">
       <summary>{t("Tax impact")}</summary>
-      {(split ? [totals, ...breakdown] : [totals]).map((v, k) => {
+      {(split ? [totals, ...breakdown] : [totals]).map((amounts, index) => {
         return (
-          <div key={k} className="finance-item">
+          <div key={index} className="finance-item">
             <strong>
-              {k === 0 ? t("Total expense") : t("Item") + " " + k}
+              {index === 0 ? t("Total expense") : t("Item") + " " + index}
             </strong>
             {(
               [
-                ["Professional amount", v.business],
-                ["Private amount", v.private],
-                ["Deductible input VAT", v.input],
-                ["Income tax expense", v.income],
-                ["Non-deductible amount", v.disallowed],
+                ["Professional amount", amounts.business],
+                ["Private amount", amounts.private],
+                ["Deductible input VAT", amounts.input],
+                ["Income tax expense", amounts.income],
+                ["Non-deductible amount", amounts.disallowed],
               ] as const
             ).map(([label, amount]) => (
               <div className="finance-total" key={label}>
@@ -59,10 +59,10 @@ function ExpenseBreakdown({
                 <strong>{money(amount)}</strong>
               </div>
             ))}
-            {!!v.depreciation && (
+            {!!amounts.depreciation && (
               <div className="finance-total">
                 <span>{t("Estimated depreciation")}</span>
-                <strong>{money(v.depreciation)}</strong>
+                <strong>{money(amounts.depreciation)}</strong>
               </div>
             )}
           </div>

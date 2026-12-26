@@ -21,7 +21,7 @@ export const part = (amount: number, weight: number, total: number) =>
  */
 export function distribute(items: { gross: number }[], paid: number) {
   const sums = [0];
-  for (const i of items) sums.push(sums.at(-1)! + i.gross);
+  for (const item of items) sums.push(sums.at(-1)! + item.gross);
   const gross = Array<number>(items.length);
   function split(start: number, end: number, amount: number) {
     if (end - start <= 1) {

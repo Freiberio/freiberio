@@ -96,6 +96,14 @@ Reproduced before and after extraction on 26 December 2026. Calling [distribute]
 
 **Follow-up** — Before reusing the helper with potentially empty inputs, decide whether to reject them or return no shares. Cover zero and positive payments separately in the [allocation tests](../tests/unit/accounting-arithmetic.test.ts).
 
+## P6 · Naming and consistency
+
+The [finance previews](architecture.md#finance-previews) repeat some checks for different reasons. Review these distinctions before sharing more code.
+
+- **Payment matching.** [rankExpenseMatches](../src/lib/expense-links.ts) and [billPairs](../src/lib/bill-pairs.ts) both look for bank payments with an unmatched balance and no link to this row. That eligibility check could be shared. Keep the selection rules separate. The manual picker can offer several payments on one bill. A pair suggestion skips the bill when more than one payment qualifies.
+- **Statement limits.** [expenseAllocations](../src/lib/ledger.ts) subtracts the saved links before applying the draft. [validateLedger](../src/lib/ledger-validation.ts) checks the entire resulting graph, including restored backups. Payment coverage uses `link.amount` in bill currency. Statement coverage uses `link.bankAmount` in bank currency.
+- **Invoice receipts.** [checkSettlement](../src/lib/payment-conversion.ts) can report a mismatch while the user is typing. [recordInvoiceReceipt](../src/lib/vault/bank-sales.ts) recomputes the net credit before writing. Both use [settlement](../src/lib/exchange.ts). Keep the independent checks so a command can be validated without the drawer.
+
 ## Remaining documentation gaps
 
 The [map](architecture.md), [rule index](business-rules.md) and [worked traces](CODEBASE_READING_GUIDE.md) explain the current paths. Future evidence belongs with the feature it verifies. Record decisions on the flagged dates and currencies alongside the year rules, a tested database upgrade and joint restore procedure in the operational guides, and independent form checks and measured limits with the [annual test plan](tax-year-testing.md). Retire findings as decisions and tests replace them.

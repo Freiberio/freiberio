@@ -46,32 +46,38 @@ export function finance(data: WorkspaceBackup): Finance {
     rows: data.transactions ?? [],
     status: current?.vatStatus ?? "NOT_SET",
     vatFrequency: current?.vatFrequency ?? "NOT_SET",
-    invoices: data.invoices.flatMap<SalesInvoice>((i) =>
-      !i.issued
-        ? []
-        : [
-            {
-              id: i.id,
-              number: i.issued.number,
-              client: i.issued.buyer.name,
-              country: i.issued.buyer.countryCode,
-              currency: i.currencyCode as CurrencyCode,
-              total: i.totalMinor!,
-              date: i.issued.date,
-              due: i.issued.due,
-              serviceDate: i.issued.to,
-              status: i.issued.seller.vatStatus,
-              lines: i.lines.map((l) => ({
-                net: l.amountMinor,
-                vat: l.vatAmountMinor!,
-                rate: l.vatRateBasisPoints!,
-                reason: l.vatReasonCode,
-              })),
-            },
-          ],
-    ).concat((data.ledger?.conversions ?? []).flatMap((c) =>
-      c.external ? [externalSale(c.id, c.external)] : [],
-    )),
+    invoices: data.invoices
+      .flatMap<SalesInvoice>((invoice) =>
+        !invoice.issued
+          ? []
+          : [
+              {
+                id: invoice.id,
+                number: invoice.issued.number,
+                client: invoice.issued.buyer.name,
+                country: invoice.issued.buyer.countryCode,
+                currency: invoice.currencyCode as CurrencyCode,
+                total: invoice.totalMinor!,
+                date: invoice.issued.date,
+                due: invoice.issued.due,
+                serviceDate: invoice.issued.to,
+                status: invoice.issued.seller.vatStatus,
+                lines: invoice.lines.map((line) => ({
+                  net: line.amountMinor,
+                  vat: line.vatAmountMinor!,
+                  rate: line.vatRateBasisPoints!,
+                  reason: line.vatReasonCode,
+                })),
+              },
+            ],
+      )
+      .concat(
+        (data.ledger?.conversions ?? []).flatMap((conversion) =>
+          conversion.external
+            ? [externalSale(conversion.id, conversion.external)]
+            : [],
+        ),
+      ),
   };
 }
 
@@ -86,10 +92,10 @@ function requireValid(value: unknown): asserts value {
  * Index a collection while rejecting collisions. A silent last-write-wins map would
  * hide duplicate financial identities during restore.
  */
-function byId<T extends { id: string }>(arr: T[]) {
-  const m = new Map(arr.map((e) => [e.id, e]));
-  requireValid(arr.length === m.size);
-  return m;
+function byId<T extends { id: string }>(records: T[]) {
+  const index = new Map(records.map((record) => [record.id, record]));
+  requireValid(records.length === index.size);
+  return index;
 }
 
 /**
@@ -99,21 +105,23 @@ function byId<T extends { id: string }>(arr: T[]) {
  * @throws Error on an inconsistent graph. Discard the whole candidate on failure.
  */
 export function validateLedger(data: Finance) {
-  const { ledger: b, rows } = data;
-  const index = indexLedger(b);
+  const { ledger, rows } = data;
+  const index = indexLedger(ledger);
   const transactions = byId(rows),
-    payments = byId(b.payments),
-    expenses = byId(b.expenses),
+    payments = byId(ledger.payments),
+    expenses = byId(ledger.expenses),
     invoices = byId(data.invoices),
-    documents = byId(b.documents);
-  if (b.imports) {
-    byId(b.imports);
-    const accounts = new Set(data.accounts?.map((a) => a.id));
+    documents = byId(ledger.documents);
+  if (ledger.imports) {
+    byId(ledger.imports);
+    const accounts = new Set(data.accounts?.map((account) => account.id));
     const seen = new Set<string>();
     const removed = new Set(
-      b.history.filter((h) => h.action === "remove").map((h) => h.record),
+      ledger.history
+        .filter((event) => event.action === "remove")
+        .map((event) => event.record),
     );
-    for (const batch of b.imports) {
+    for (const batch of ledger.imports) {
       const size = batch.rowIds.length + batch.skipped;
       requireValid(
         accounts.has(batch.accountId) &&
@@ -123,7 +131,9 @@ export function validateLedger(data: Finance) {
       );
       requireValid(
         new Set(batch.currencies).size === batch.currencies.length &&
-          batch.totals.every((t) => batch.currencies.includes(t.currencyCode)),
+          batch.totals.every((total) =>
+            batch.currencies.includes(total.currencyCode),
+          ),
       );
       const active = [];
       for (const id of batch.rowIds) {
@@ -149,251 +159,345 @@ export function validateLedger(data: Finance) {
         );
     }
   }
-  byId(b.allocations);
-  byId(b.matches);
-  byId(b.classifications);
-  byId(b.assets);
-  byId(b.conversions);
-  const items = byId(b.expenses.flatMap((e) => e.items));
+  byId(ledger.allocations);
+  byId(ledger.matches);
+  byId(ledger.classifications);
+  byId(ledger.assets);
+  byId(ledger.conversions);
+  const items = byId(ledger.expenses.flatMap((expense) => expense.items));
   requireValid(
-    new Set(b.assets.map((a) => a.itemId)).size === b.assets.length &&
-      b.assets.every((a) => items.has(a.itemId)),
+    new Set(ledger.assets.map((asset) => asset.itemId)).size ===
+      ledger.assets.length &&
+      ledger.assets.every((asset) => items.has(asset.itemId)),
   );
   requireValid(
-    new Set(b.documents.map((a) => a.objectId)).size === b.documents.length &&
-      new Set(b.documents.map((a) => a.digest)).size === b.documents.length,
+    new Set(ledger.documents.map((document) => document.objectId)).size ===
+      ledger.documents.length &&
+      new Set(ledger.documents.map((document) => document.digest)).size ===
+        ledger.documents.length,
   );
-  const balances = invoiceBalances(b);
+  const balances = invoiceBalances(ledger);
   // Track allocation in payment currency separately from statement coverage. An
   // unmatched payment is valid, but an unassigned payment is not.
   const assigned = new Map<string, number>(),
     linked = new Map<string, number>(),
     salePayments = new Set<string>();
-  for (const a of b.allocations) {
-    const p = payments.get(a.paymentId);
-    requireValid(p && !assigned.has(p.id));
-    assigned.set(p.id, (assigned.get(p.id) ?? 0) + a.amount);
-    if (a.kind === "expense")
-      requireValid(expenses.get(a.target)?.currency === p.currency);
-    else {
-      const i = invoices.get(a.target);
+  for (const allocation of ledger.allocations) {
+    const payment = payments.get(allocation.paymentId);
+    requireValid(payment && !assigned.has(payment.id));
+    assigned.set(
+      payment.id,
+      (assigned.get(payment.id) ?? 0) + allocation.amount,
+    );
+    if (allocation.kind === "expense")
       requireValid(
-        i &&
-          i.currency === p.currency &&
-          balances.balance(i.id, i.total).received <= i.total &&
-          p.amount === a.amount &&
-          p.method === "bank",
+        expenses.get(allocation.target)?.currency === payment.currency,
       );
-      salePayments.add(p.id);
+    else {
+      const invoice = invoices.get(allocation.target);
+      requireValid(
+        invoice &&
+          invoice.currency === payment.currency &&
+          balances.balance(invoice.id, invoice.total).received <=
+            invoice.total &&
+          payment.amount === allocation.amount &&
+          payment.method === "bank",
+      );
+      salePayments.add(payment.id);
     }
   }
-  const conversionPayments = new Set(b.conversions.map((c) => c.paymentId));
+  const conversionPayments = new Set(
+    ledger.conversions.map((conversion) => conversion.paymentId),
+  );
   // Uniqueness and equal counts here, then membership below, establish
   // one review record per sale payment for summary() to look up by ID.
   requireValid(
-    conversionPayments.size === b.conversions.length &&
+    conversionPayments.size === ledger.conversions.length &&
       salePayments.size === conversionPayments.size,
   );
   const fees = new Set<string>();
   const externalNumbers = new Set<string>();
-  for (const c of b.conversions) {
-    const p = payments.get(c.paymentId);
-    requireValid(p && salePayments.has(p.id) && c.date >= p.date);
-    const links = index.links.get(p.id) ?? [];
-    requireValid(links.length === 1);
-    const m = links[0],
-      r = transactions.get(m.bankId);
+  for (const conversion of ledger.conversions) {
+    const payment = payments.get(conversion.paymentId);
     requireValid(
-      r && r.amountMinor > 0 && m.amount === p.amount && c.rate === m.rate,
+      payment &&
+        salePayments.has(payment.id) &&
+        conversion.date >= payment.date,
+    );
+    const links = index.links.get(payment.id) ?? [];
+    requireValid(links.length === 1);
+    const match = links[0],
+      row = transactions.get(match.bankId);
+    requireValid(
+      row &&
+        row.amountMinor > 0 &&
+        match.amount === payment.amount &&
+        conversion.rate === match.rate,
     );
     // A provisional ratio only reconciles the two amounts. It is never a
     // documented exchange rate and cannot produce a fee or tax confirmation.
-    requireValid((c.fee === null) === (c.rateMethod === "net"));
-    if (c.fee === null)
-      requireValid(!c.confirmed && !c.fxReviewed && !c.feeExpense && !r.fee?.amount &&
-        c.feeCurrency === r.currencyCode && p.currency !== r.currencyCode &&
-        c.valuations.every((v) => v.purpose !== "income"));
-    if (c.oneOff)
-      requireValid(p.currency === "GBP" && r.currencyCode === "EUR" &&
-        (nearBoundary(p.date) || nearBoundary(c.date)));
-    const result = settlement(
-      p.amount,
-      p.currency,
-      r.currencyCode,
-      c.rate,
-      c.fee ?? 0,
-      c.feeCurrency,
+    requireValid(
+      (conversion.fee === null) === (conversion.rateMethod === "net"),
     );
-    requireValid(result.net === m.bankAmount);
-    if (c.rateMethod === "statement") requireValid(c.rate === r.rate && p.currency !== r.currencyCode);
-    if (c.rateMethod === "calculated" || c.rateMethod === "net")
-      requireValid(c.rate === rateFromAmounts(
-        p.amount, p.currency, m.bankAmount, r.currencyCode, c.fee ?? 0, c.feeCurrency,
-      ));
-    const invoice = invoices.get(index.targets.get(p.id)!.target)!;
-    if (c.external) {
-      const key = c.external.number.toLowerCase();
+    if (conversion.fee === null)
+      requireValid(
+        !conversion.confirmed &&
+          !conversion.fxReviewed &&
+          !conversion.feeExpense &&
+          !row.fee?.amount &&
+          conversion.feeCurrency === row.currencyCode &&
+          payment.currency !== row.currencyCode &&
+          conversion.valuations.every(
+            (valuation) => valuation.purpose !== "income",
+          ),
+      );
+    if (conversion.oneOff)
+      requireValid(
+        payment.currency === "GBP" &&
+          row.currencyCode === "EUR" &&
+          (nearBoundary(payment.date) || nearBoundary(conversion.date)),
+      );
+    const result = settlement(
+      payment.amount,
+      payment.currency,
+      row.currencyCode,
+      conversion.rate,
+      conversion.fee ?? 0,
+      conversion.feeCurrency,
+    );
+    requireValid(result.net === match.bankAmount);
+    if (conversion.rateMethod === "statement")
+      requireValid(
+        conversion.rate === row.rate && payment.currency !== row.currencyCode,
+      );
+    if (
+      conversion.rateMethod === "calculated" ||
+      conversion.rateMethod === "net"
+    )
+      requireValid(
+        conversion.rate ===
+          rateFromAmounts(
+            payment.amount,
+            payment.currency,
+            match.bankAmount,
+            row.currencyCode,
+            conversion.fee ?? 0,
+            conversion.feeCurrency,
+          ),
+      );
+    const invoice = invoices.get(index.targets.get(payment.id)!.target)!;
+    if (conversion.external) {
+      const key = conversion.external.number.toLowerCase();
       requireValid(!externalNumbers.has(key));
       externalNumbers.add(key);
       requireValid(
-        invoice.external && invoice.id === externalSale(c.id, c.external).id &&
-          p.amount === invoice.total && m.bankAmount === r.amountMinor &&
-          (!c.external.documentId || documents.get(c.external.documentId)?.type === "pdf"),
+        invoice.external &&
+          invoice.id === externalSale(conversion.id, conversion.external).id &&
+          payment.amount === invoice.total &&
+          match.bankAmount === row.amountMinor &&
+          (!conversion.external.documentId ||
+            documents.get(conversion.external.documentId)?.type === "pdf"),
       );
     } else requireValid(!invoice.external);
     // Either side can be split. Restrict both cases to plain EUR because
     // no rule allocates a shared fee or exchange difference across shares.
-    if (p.amount !== invoice.total || m.bankAmount !== r.amountMinor) {
+    if (
+      payment.amount !== invoice.total ||
+      match.bankAmount !== row.amountMinor
+    ) {
       requireValid(
-        p.currency === "EUR" &&
-          r.currencyCode === "EUR" &&
-          c.rate === "1" &&
-          !c.fee &&
-          !r.fee?.amount &&
-          !r.original &&
-          !c.valuations.length,
+        payment.currency === "EUR" &&
+          row.currencyCode === "EUR" &&
+          conversion.rate === "1" &&
+          !conversion.fee &&
+          !row.fee?.amount &&
+          !row.original &&
+          !conversion.valuations.length,
       );
-    } else requireValid(matchesStatement(r, invoice, c.fee ?? 0, c.feeCurrency));
-    if (c.confirmed) {
-      const calculator = calculatorForRevision(savedReviewRules(c, p.date)?.id);
-      requireValid(calculator && !calculator.invoicePreview(
-        invoice, p, c, r.currencyCode, balances.before(p.id),
-      ).reason);
-    } else requireValid(c.rule == null);
+    } else
+      requireValid(
+        matchesStatement(
+          row,
+          invoice,
+          conversion.fee ?? 0,
+          conversion.feeCurrency,
+        ),
+      );
+    if (conversion.confirmed) {
+      const calculator = calculatorForRevision(
+        savedReviewRules(conversion, payment.date)?.id,
+      );
+      requireValid(
+        calculator &&
+          !calculator.invoicePreview(
+            invoice,
+            payment,
+            conversion,
+            row.currencyCode,
+            balances.before(payment.id),
+          ).reason,
+      );
+    } else requireValid(conversion.rule == null);
     requireValid(
-      c.valuations.every(
-        (v) =>
-          v.currency === p.currency &&
-          (v.purpose === "vat" || v.purpose === "income") &&
-          euros(p.amount, v) > 0,
+      conversion.valuations.every(
+        (valuation) =>
+          valuation.currency === payment.currency &&
+          (valuation.purpose === "vat" || valuation.purpose === "income") &&
+          euros(payment.amount, valuation) > 0,
       ) &&
-        new Set(c.valuations.map((v) => v.purpose)).size ===
-          c.valuations.length,
+        new Set(conversion.valuations.map((valuation) => valuation.purpose))
+          .size === conversion.valuations.length,
     );
     // A conversion charge has its own expense for reporting. Sharing that expense
     // across settlements would make reversal remove another payment's evidence.
-    if (c.fee) {
-      requireValid(c.feeExpense && !fees.has(c.feeExpense));
-      fees.add(c.feeExpense);
-      const fee = expenses.get(c.feeExpense);
+    if (conversion.fee) {
+      requireValid(conversion.feeExpense && !fees.has(conversion.feeExpense));
+      fees.add(conversion.feeExpense);
+      const fee = expenses.get(conversion.feeExpense);
       requireValid(
         fee &&
-          fee.total === c.fee &&
-          fee.currency === c.feeCurrency &&
+          fee.total === conversion.fee &&
+          fee.currency === conversion.feeCurrency &&
           fee.items.length === 1 &&
           fee.items[0].category === "conversion",
       );
-      const d = index.draft(fee);
+      const feeDraft = index.draft(fee);
       requireValid(
-        d.payments.length === 1 &&
-          d.payments[0].method === "conversion" &&
-          d.payments[0].amount === fee.total &&
-          d.payments[0].date === c.date,
+        feeDraft.payments.length === 1 &&
+          feeDraft.payments[0].method === "conversion" &&
+          feeDraft.payments[0].amount === fee.total &&
+          feeDraft.payments[0].date === conversion.date,
       );
-    } else requireValid(!c.feeExpense);
+    } else requireValid(!conversion.feeExpense);
   }
   const pairs = new Set<string>();
-  for (const m of b.matches) {
-    const r = transactions.get(m.bankId),
-      p = payments.get(m.paymentId);
+  for (const match of ledger.matches) {
+    const row = transactions.get(match.bankId),
+      payment = payments.get(match.paymentId);
     requireValid(
-      p &&
-        r &&
-        p.method === "bank" &&
-        r.amountMinor > 0 === salePayments.has(p.id),
+      payment &&
+        row &&
+        payment.method === "bank" &&
+        row.amountMinor > 0 === salePayments.has(payment.id),
     );
-    requireValid(!pairs.has(m.bankId + p.id));
-    pairs.add(m.bankId + p.id);
-    if (!salePayments.has(p.id)) {
+    requireValid(!pairs.has(match.bankId + payment.id));
+    pairs.add(match.bankId + payment.id);
+    if (!salePayments.has(payment.id)) {
       requireValid(
-        p.currency === r.currencyCode
-          ? m.amount === m.bankAmount && m.rate === "1"
-          : convert(m.amount, p.currency, r.currencyCode, m.rate) ===
-              m.bankAmount,
+        payment.currency === row.currencyCode
+          ? match.amount === match.bankAmount && match.rate === "1"
+          : convert(
+              match.amount,
+              payment.currency,
+              row.currencyCode,
+              match.rate,
+            ) === match.bankAmount,
       );
     }
-    linked.set(p.id, (linked.get(p.id) ?? 0) + m.amount);
+    linked.set(payment.id, (linked.get(payment.id) ?? 0) + match.amount);
   }
   // Each payment belongs in full to one target, even when only some of it
   // is matched. The bank-side limit is checked separately after classifications.
-  for (const p of payments.values())
+  for (const payment of payments.values())
     requireValid(
-      assigned.get(p.id) === p.amount && (linked.get(p.id) ?? 0) <= p.amount,
+      assigned.get(payment.id) === payment.amount &&
+        (linked.get(payment.id) ?? 0) <= payment.amount,
     );
   const feeValues = conversionFees(data);
   const statementFor = feeStatementIndex(data);
-  for (const e of expenses.values()) {
-    const draft = index.draft(e);
-    const release = e.confirmed ? expenseValidationRules(e.rule, e.currency) : reportingRules;
+  for (const expense of expenses.values()) {
+    const draft = index.draft(expense);
+    const release = expense.confirmed
+      ? expenseValidationRules(expense.rule, expense.currency)
+      : reportingRules;
     const calculator = calculatorForRevision(release?.id);
     requireValid(calculator);
     const { assetOptions, expensePreview } = calculator;
     requireValid(
-      e.items.every((i) => i.vat !== "foreign" || i.foreignRate > 0),
-    );
-    requireValid(
-      e.documents.every((id) => documents.has(id)) &&
-        e.documents.length === new Set(e.documents).size,
-    );
-    requireValid(!e.external || e.reference.length);
-    requireValid(!e.feeStatementKept || exemptFee(e));
-    requireValid(!e.oneOffConversionFee || (fees.has(e.id) && yearEndConversionFee(draft)));
-    requireValid(
-      e.valuations.every(
-        (v) => v.currency === e.currency && euros(e.total, v) > 0,
-      ) &&
-        new Set(e.valuations.map((v) => v.purpose)).size ===
-          e.valuations.length,
-    );
-    requireValid(
-      e.items.every(
-        (i) =>
-          !!assetOptions(i, e) === draft.assets.some((a) => a.itemId === i.id),
+      expense.items.every(
+        (item) => item.vat !== "foreign" || item.foreignRate > 0,
       ),
     );
     requireValid(
-      draft.assets.every((a) =>
+      expense.documents.every((id) => documents.has(id)) &&
+        expense.documents.length === new Set(expense.documents).size,
+    );
+    requireValid(!expense.external || expense.reference.length);
+    requireValid(!expense.feeStatementKept || exemptFee(expense));
+    requireValid(
+      !expense.oneOffConversionFee ||
+        (fees.has(expense.id) && yearEndConversionFee(draft)),
+    );
+    requireValid(
+      expense.valuations.every(
+        (valuation) =>
+          valuation.currency === expense.currency &&
+          euros(expense.total, valuation) > 0,
+      ) &&
+        new Set(expense.valuations.map((valuation) => valuation.purpose))
+          .size === expense.valuations.length,
+    );
+    requireValid(
+      expense.items.every(
+        (item) =>
+          !!assetOptions(item, expense) ===
+          draft.assets.some((asset) => asset.itemId === item.id),
+      ),
+    );
+    requireValid(
+      draft.assets.every((asset) =>
         assetOptions(
-          e.items.find((i) => i.id === a.itemId)!,
-          e,
+          expense.items.find((item) => item.id === asset.itemId)!,
+          expense,
         ),
       ),
     );
     requireValid(
       draft.payments.every(
-        (p) => (p.method === "conversion") === fees.has(e.id),
+        (payment) => (payment.method === "conversion") === fees.has(expense.id),
       ),
     );
-    requireValid(progress(draft.payments, e.total).remaining >= 0);
-    const preview = expensePreview(draft, feeValues.get(e.id), statementFor(draft));
-    requireValid(preview.total.gross === e.total);
-    requireValid(e.confirmed ? !preview.reasons.length : e.rule === null);
+    requireValid(progress(draft.payments, expense.total).remaining >= 0);
+    const preview = expensePreview(
+      draft,
+      feeValues.get(expense.id),
+      statementFor(draft),
+    );
+    requireValid(preview.total.gross === expense.total);
+    requireValid(
+      expense.confirmed ? !preview.reasons.length : expense.rule === null,
+    );
   }
   const classified = new Set<string>(),
     legs = new Set<string>();
-  for (const c of b.classifications) {
-    const r = transactions.get(c.bankId);
-    requireValid(r && !classified.has(r.id));
-    classified.add(r.id);
-    if (c.conversionId) {
-      const conv = b.conversions.find((x) => x.id === c.conversionId);
-      requireValid(c.kind === "transfer" && conv);
+  for (const classification of ledger.classifications) {
+    const row = transactions.get(classification.bankId);
+    requireValid(row && !classified.has(row.id));
+    classified.add(row.id);
+    if (classification.conversionId) {
+      const conversion = ledger.conversions.find(
+        (candidate) => candidate.id === classification.conversionId,
+      );
+      requireValid(classification.kind === "transfer" && conversion);
       const bank = transactions.get(
-        index.links.get(conv.paymentId)![0].bankId,
+        index.links.get(conversion.paymentId)![0].bankId,
       )!;
       const role = conversionLeg(
-        conv,
-        payments.get(conv.paymentId)!,
-        r,
+        conversion,
+        payments.get(conversion.paymentId)!,
+        row,
         bank.currencyCode,
       );
       // The source statement can document receipt, principal and fee once
       // each. Equal-valued rows cannot both stand for the same leg.
-      requireValid(role && !legs.has(conv.id + role));
-      legs.add(conv.id + role);
+      requireValid(role && !legs.has(conversion.id + role));
+      legs.add(conversion.id + role);
     }
-    requireValid(c.kind === "personal" || c.amount === Math.abs(r.amountMinor));
-    if (r.amountMinor < 0)
+    requireValid(
+      classification.kind === "personal" ||
+        classification.amount === Math.abs(row.amountMinor),
+    );
+    if (row.amountMinor < 0)
       requireValid(
         [
           "personal",
@@ -402,18 +506,27 @@ export function validateLedger(data: Finance) {
           "tax",
           "refund",
           "other",
-        ].includes(c.kind),
+        ].includes(classification.kind),
       );
-    else requireValid(c.kind !== "personalTax");
+    else requireValid(classification.kind !== "personalTax");
     // Older backups could mark an out-of-scope transfer as reconciled.
     // It has no postings and stays outside tax totals.
-    const legacyTransfer = c.kind === "transfer" && c.rule === undefined && c.confirmed;
-    if (!c.confirmed) requireValid(c.rule == null);
+    const legacyTransfer =
+      classification.kind === "transfer" &&
+      classification.rule === undefined &&
+      classification.confirmed;
+    if (!classification.confirmed) requireValid(classification.rule == null);
     else if (!legacyTransfer) {
-      const calculator = calculatorForRevision(savedReviewRules(c, r.date)?.id);
-      requireValid(calculator && !calculator.directPreview(c, r, c.status).reason);
+      const calculator = calculatorForRevision(
+        savedReviewRules(classification, row.date)?.id,
+      );
+      requireValid(
+        calculator &&
+          !calculator.directPreview(classification, row, classification.status)
+            .reason,
+      );
     }
   }
-  for (const [id, amount] of bankBalances(b))
+  for (const [id, amount] of bankBalances(ledger))
     requireValid(amount <= Math.abs(transactions.get(id)!.amountMinor));
 }
