@@ -92,7 +92,14 @@ async function check(page: Page, locale: Locale, workspaceId: string) {
     });
     try {
       await Promise.all([page.waitForRequest("**/api/vault"), action()]);
-      await gate.getByText(t("Loading workspace…"), { exact: true }).waitFor();
+      const status = gate.getByRole("status");
+      await status.waitFor();
+      assert.equal(await status.textContent(), t("Loading workspace…"));
+      const { animated, reduced } = await status.evaluate((node) => ({
+        animated: node.getAnimations({ subtree: true }).length > 0,
+        reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
+      }));
+      assert.equal(animated, !reduced);
       assert.equal(
         await gate
           .locator("form, input[type=password], textarea, h1, [role=alert]")
@@ -249,6 +256,7 @@ async function main() {
         ignoreHTTPSErrors: true,
         locale,
         colorScheme: locale === "de" ? "dark" : "light",
+        reducedMotion: locale === "de" ? "reduce" : "no-preference",
         viewport:
           locale === "de"
             ? { width: 360, height: 800 }

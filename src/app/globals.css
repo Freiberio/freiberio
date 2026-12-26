@@ -2361,13 +2361,10 @@ label,
   margin-top: 32px;
 }
 
-.home-dashboard,
-.main-content:has(> .entry-composer) > * {
+.home-dashboard {
   width: 100%;
   max-width: 1200px;
   margin-inline: auto;
-}
-.home-dashboard {
   display: flex;
   flex-direction: column;
   gap: 26px;
@@ -3524,8 +3521,46 @@ html {
   min-width: 0;
   width: 100%;
 }
-.encryption-gate:has(.unlock-card) {
+.encryption-gate:has(.workspace-loading, .unlock-card) {
   max-width: 480px;
+}
+.encryption-gate .workspace-loading {
+  justify-content: center;
+}
+.workspace-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--label);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.workspace-loading svg {
+  flex-shrink: 0;
+  color: color-mix(in srgb, var(--accent) 55%, var(--accent-text));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-loading rect {
+    transform-origin: center;
+    animation: workspace-wave 900ms ease-in-out infinite;
+  }
+  /* Start mid-wave so even a brief wait shows movement. */
+  .workspace-loading rect:first-child {
+    animation-delay: -300ms;
+  }
+  .workspace-loading rect:nth-child(2) {
+    animation-delay: -150ms;
+  }
+  @keyframes workspace-wave {
+    0%, 70%, 100% {
+      transform: scaleY(0.4);
+      opacity: 0.55;
+    }
+    35% {
+      transform: scaleY(1);
+      opacity: 1;
+    }
+  }
 }
 .unlock-card h1 {
   font-size: clamp(1.5rem, 5vw, 2rem);

@@ -16,6 +16,7 @@ import {
 import { useLanguage } from "./language-provider";
 import { LanguageSwitcher } from "./language-switcher";
 import { ThemeToggle } from "./theme-toggle";
+import { WorkspaceLoading } from "./workspace/workspace-loading";
 import { authClient } from "@/lib/auth-client";
 import { useNavigationGuard, useUnsavedChanges } from "./navigation";
 import {
@@ -257,7 +258,9 @@ function LockedWorkspace({ owner }: { owner: string }) {
   }
   if (gate.status === "loading")
     return frame(
-      <p className="profile-card" role="status">{t("Loading workspace…")}</p>,
+      <div className="profile-card">
+        <WorkspaceLoading />
+      </div>,
     );
   const accountLink = <a href="/account">{t("Account access")}</a>;
   if (gate.status === "error")

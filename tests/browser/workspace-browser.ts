@@ -1,6 +1,6 @@
 /**
- * @file Exercise report selection, downloads and competing client edits against
- * the disposable encrypted store in timer-browser.ts. Run with WORKSPACE_TEST=1.
+ * @file Exercise loading, Tracker layout, reports and competing client edits
+ * using the disposable store in timer-browser.ts. Run with WORKSPACE_TEST=1.
  */
 
 import assert from "node:assert/strict";
@@ -29,6 +29,61 @@ export function addReportEntries(backup: WorkspaceBackup) {
       invoiceLineId: null,
     });
   }
+}
+
+/** Tracker fills the standard workspace even when Home would stop at 1,200px. */
+async function checkTrackerWidth(page: Page) {
+  const original = page.viewportSize()!;
+  for (const width of [2160, original.width]) {
+    await page.setViewportSize({ ...original, width });
+    const layout = await page.getByRole("main").evaluate((main) => {
+      const style = getComputedStyle(main);
+      const workspace = Math.min(main.parentElement!.clientWidth, 1640);
+      const available =
+        workspace -
+        parseFloat(style.paddingLeft) -
+        parseFloat(style.paddingRight);
+      return {
+        available,
+        bar: main.querySelector(".entry-bar")!.getBoundingClientRect().width,
+        entries: main.querySelector(".day-group")!.getBoundingClientRect().width,
+        overflow: document.documentElement.scrollWidth > window.innerWidth,
+      };
+    });
+    assert.equal(layout.bar, layout.available, `Tracker bar at ${width}px`);
+    assert.equal(
+      layout.entries,
+      layout.available,
+      `Tracker entries at ${width}px`,
+    );
+    assert.equal(layout.overflow, false, `Tracker overflow at ${width}px`);
+  }
+}
+
+/** Hold the first Bank read so the loading check is independent of network speed. */
+async function checkWorkspaceRetry(page: Page, locale: Locale) {
+  const t = translator(locale);
+  const main = page.getByRole("main");
+  const loading = main.getByText(t("Loading workspace…"), { exact: true });
+  const error = "Could not load your workspace.";
+  const failure = Promise.withResolvers<void>();
+  await page.route("**/api/vault", async (route) => {
+    await failure.promise;
+    await route.fulfill({ status: 503, json: { error } });
+  });
+  try {
+    await goToSection(page, "/bank");
+    await loading.waitFor();
+  } finally {
+    failure.resolve();
+  }
+  await main.getByRole("alert").filter({ hasText: t(error) }).waitFor();
+  assert.equal(await loading.count(), 0);
+
+  await page.unroute("**/api/vault");
+  await page.getByRole("button", { name: t("Refresh workspace") }).click();
+  await main.getByRole("heading", { name: t("Bookkeeping") }).waitFor();
+  assert.equal(await loading.count(), 0);
 }
 
 async function checkReports(page: Page, locale: Locale) {
@@ -114,6 +169,7 @@ export async function checkWorkspace(
   page.setDefaultTimeout(15_000);
   await page.locator(".entry-row").first().waitFor();
   if (locale === "de") await switchLanguage(page, locale);
+  await checkTrackerWidth(page);
   await checkReports(page, locale);
   const billed = (await read()).entries.filter((e) => e.status === "BILLED");
   assert.deepEqual(
@@ -192,4 +248,5 @@ export async function checkWorkspace(
   assert.equal(client.name, "Home");
   assert.equal(current().revision, initial.revision + 3);
   await other.close();
+  await checkWorkspaceRetry(page, locale);
 }
