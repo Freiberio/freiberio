@@ -102,6 +102,17 @@ Use isolated browser profiles and clean up disposable fixtures. Run browser comm
 - `node --import tsx tests/browser/encryption-gate-browser.ts` checks loading, retry and incomplete responses. A failed read must never trigger a second initialization.
 - `node --import tsx tests/browser/timer-browser.ts` checks editable timer starts, autofill, reload prompts, manual and idle locking, and cross-tab behaviour. It intercepts vault requests. Use integration tests for persistence.
 
+### Workspace screens
+
+Run these checks before and after changes to [the workspace](architecture.md#workspace-screens). The browser scenarios use the local DDEV site and a disposable account.
+
+| Command | What to check |
+| --- | --- |
+| `node --import tsx tests/unit/workspace-time.test.ts` | Monday and month boundaries, 23- and 25-hour days, local query fields and eligibility after a selected row changes. |
+| `WORKSPACE_TEST=1 node --import tsx tests/browser/timer-browser.ts` | [Report and client scenarios](../tests/browser/workspace-browser.ts) in English and German. Select across pages, export a full day and retry a refused bulk update. Two tabs compare a rejected write with a [known lost edit](codebase-review.md#confirmed-lost-edit-in-two-tabs) after refresh. Update the old-name assertion when fixing that issue. |
+| `node --import tsx tests/browser/invoice-browser.ts` | [Invoice staging](../tests/browser/invoice-browser.ts) starts from Tracker on English desktop and the Reports tab on German mobile. Both paths continue through issuing and PDF download. |
+| `BANK_TEST_MATRIX=1 BANK_TEST_PROJECTS=1 node --import tsx tests/browser/bank-browser.ts` | [Project filters](../tests/browser/projects-browser.ts), archive visibility, defaults for new projects and reselecting navigation badges in both languages on desktop and mobile. |
+
 ## Bank and expense browser checks
 
 The CSV regressions in [bank.test.ts](../tests/unit/bank.test.ts) map the [first statement](../tests/fixtures/overlap-first.csv) and [overlap](../tests/fixtures/overlap-next.csv) in both row orders. They check the saved references and counterparties as well as the total. The browser scenarios check direct VAT input through reopening, discard prompts with a queued PDF, equal-value paid and unpaid bills, and table layout and actions in both themes.
@@ -124,7 +135,7 @@ The [CSV import check](../tests/browser/imports-browser.ts) rejects one encrypte
 
 The [historical stock check](../tests/browser/stock-browser.ts) uses a [fictional version 6 backup](../tests/fixtures/legacy-stock.json) created before the category was retired. It filters a mixed expense by its second line and checks that the original category stays visible without becoming available on another line.
 
-The [dated settings browser check](../tests/browser/settings-history-browser.ts) saves address and VAT changes, checks date boundaries and manual overrides, and compares issued invoices, ledger and time records after an encrypted round trip. Run `BANK_TEST_PROJECTS=1 node --import tsx tests/browser/bank-browser.ts` to check the client filter, project defaults and sidebar shortcuts.
+The [dated settings browser check](../tests/browser/settings-history-browser.ts) saves address and VAT changes, checks date boundaries and manual overrides, and compares issued invoices, ledger and time records after an encrypted round trip. See [workspace screens](#workspace-screens) for project filters and sidebar shortcuts.
 
 The [categorisation scenarios](../tests/browser/bank-categorisation-browser.ts) use a [fictional workspace](../tests/fixtures/bank-categorisation.ts). They exercise desktop keyboard controls, mobile touch, the Wolkenpost split, an instalment with two bank links, the converted invoice payment, failed saves, filters, partial balances and stale Undo. Set `BANK_TEST_SHORTCUTS=1` to run just these scenarios. The broader suite also covers category browsing, Escape and focus, statement imports, tax review and backup restoration. The [accounting](../tests/unit/accounting.test.ts) and [sterling](../tests/unit/sterling.test.ts) tests compare posting totals before and after changes.
 

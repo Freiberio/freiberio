@@ -86,10 +86,13 @@ Start at [annual.test.ts](../tests/annual/annual.test.ts). Compare the [architec
 
 - [ ] Find the expected amount for a month before looking at the calculator. Identify which checks would catch two errors that cancel out in annual profit. Distinguish the [browser replay](testing.md#accounting-regression-coverage) from real HTTP persistence.
 
-### 10. Return to the UI · 20 min
+### 10. Return to the UI · 25 min
 
-Skim [WorkspaceApp](../src/components/workspace-app.tsx) around `refresh` and `mutate`, then follow [TimeEntryBar](../src/components/time-entry-bar.tsx) through [manualInterval](../src/lib/manual-time.ts) to [workspaceWrite](../src/lib/vault/workspace.ts). Compare [summarizeWork](../src/lib/dashboard.ts) with the dashboard filter in [vault/data.ts](../src/lib/vault/data.ts). Inspect [navigation guards](../src/components/navigation.tsx) and [language state](../src/components/language-provider.tsx) only after the data paths are clear. Read [workspace tests](../tests/unit/vault-data.test.ts), [dashboard tests](../tests/unit/dashboard.test.ts) and [catalogue checks](../tests/unit/i18n.test.ts).
+1. Skim `renderScreen` in [WorkspaceApp](../src/components/workspace-app.tsx) and the [screen map](architecture.md#workspace-screens). Read `refresh` and `mutate` in [useWorkspaceData](../src/components/workspace/use-workspace-data.ts). Follow a client from [Directory](../src/components/workspace/directory.tsx) through [WorkspaceDialogs](../src/components/workspace/workspace-dialog.tsx) to [ClientForm](../src/components/forms.tsx). Compare the two saves in [checkWorkspace](../tests/browser/workspace-browser.ts). Which fields does a refresh replace while the editor is open?
+2. Follow [TimeEntryBar](../src/components/time-entry-bar.tsx) through [manualInterval](../src/lib/manual-time.ts) to [workspaceWrite](../src/lib/vault/workspace.ts). Trace a date from [ReportFilters](../src/components/workspace/report-filters.tsx) through [useWorkspaceView](../src/components/workspace/use-workspace-view.ts) and [workspaceQuery](../src/lib/workspace-time.ts) to `workspaceRead`. Compare [the totals](../src/components/workspace/time-summary.tsx) with [one page](../src/components/workspace/time-entries.tsx). Read [date and selection tests](../tests/unit/workspace-time.test.ts) and [workspace tests](../tests/unit/vault-data.test.ts).
+3. In [TimeSelection](../src/components/workspace/time-selection.tsx), follow `invoiceSelectionClient` to [stageInvoiceEntries](../src/lib/vault/client.ts). Compare [summarizeWork](../src/lib/dashboard.ts) with the dashboard filter in [vault/data.ts](../src/lib/vault/data.ts) and [dashboard tests](../tests/unit/dashboard.test.ts). Skim [navigation guards](../src/components/navigation.tsx), [language state](../src/components/language-provider.tsx) and [catalogue checks](../tests/unit/i18n.test.ts).
 
+- [ ] Explain why a stale revision can be rejected while a refreshed tab can still overwrite another tab's changes.
 - [ ] Predict what survives navigation, reload, language switching and manual lock. Explain why Home, Reports, an invoice and EÜR can all show different amounts for the same work.
 
 ## Walkthroughs

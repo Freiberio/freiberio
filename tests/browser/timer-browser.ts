@@ -1,6 +1,6 @@
 /**
  * @file Host runner for tracker, reporting, profile navigation and locking scenarios.
- * Test elapsed time and tab isolation separately from server account recovery.
+ * Set WORKSPACE_TEST=1 for report pagination and two-tab client edits.
  */
 
 import { goToSection } from "./workspace-navigation";
@@ -15,9 +15,12 @@ import { switchLanguage } from "./language-browser";
 import { exampleBackup } from "../fixtures/workspace-backup";
 import { translator } from "../../src/lib/i18n";
 import { checkProfileTabs } from "./profile-browser";
+import { addReportEntries, checkWorkspace } from "./workspace-browser";
+import { conflictMessage } from "../../src/lib/vault/format";
 import { generateRecoveryKey, importRecoveryKey, encryptWorkspace, decryptWorkspace, wrapRecoveryKey } from "../../src/lib/vault/crypto";
 
 async function main() {
+  const workspaceTest = process.env.WORKSPACE_TEST === "1";
   const origin = new URL(process.env.BETTER_AUTH_URL!).origin;
   if (!new URL(origin).hostname.endsWith(".ddev.site")) throw new Error("Local DDEV only");
   const run = randomUUID();
@@ -35,6 +38,7 @@ async function main() {
       const backup = exampleBackup();
       backup.clients[0].archived = false;
       backup.projects[0].archived = false;
+      if (workspaceTest) addReportEntries(backup);
       const secret = generateRecoveryKey();
       const key = await importRecoveryKey(secret);
       let stored = await encryptWorkspace(key, backup, { workspaceId: `passkey-qa-${run}`, keyId: randomUUID(), revision: 1 });
@@ -47,6 +51,11 @@ async function main() {
             await heldSave;
           }
           const body = route.request().postDataJSON();
+          if (workspaceTest && body.expectedRevision !== stored.revision)
+            return route.fulfill({
+              status: 409,
+              json: { error: conflictMessage },
+            });
           assert.equal(body.expectedRevision, stored.revision);
           stored = body.envelope;
           await route.fulfill({ json: { ok: true } });
@@ -57,6 +66,21 @@ async function main() {
       await page.getByLabel("Recovery key", { exact: true }).fill(secret);
       await page.getByLabel("Remember an encrypted key on this device", { exact: true }).uncheck();
       await page.getByRole("button", { name: "Unlock workspace", exact: true }).click();
+      if (workspaceTest) {
+        await checkWorkspace(
+          page,
+          locale,
+          secret,
+          () => stored,
+          () => decryptWorkspace(key, stored),
+        );
+        await context.close();
+        console.log(
+          "Workspace reports and two-tab client edits passed",
+          locale,
+        );
+        continue;
+      }
       await page.getByRole("button", { name: "Timer mode", exact: true }).click();
       await page.getByLabel("Work description", { exact: true }).fill("Fictional backdated timer");
       await page.getByLabel("Project for time entry", { exact: true }).click();
