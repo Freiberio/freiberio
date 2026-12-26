@@ -8,6 +8,7 @@ import { test } from "node:test";
 import {
   addExpenseItem,
   changeExpenseCurrency,
+  depreciationPaused,
   expenseItemChange,
   patchExpense,
   removeExpenseItem,
@@ -27,6 +28,7 @@ import {
   expenseReview,
 } from "../../src/lib/expense-review";
 import {
+  draftOf,
   emptyLedger,
   expenseAllocations,
   newExpense,
@@ -36,7 +38,11 @@ import {
   type Finance,
   type Item,
 } from "../../src/lib/ledger";
+import { finance } from "../../src/lib/ledger-validation";
 import { rules2026 } from "../../src/lib/rules-2026";
+import { bankWrite } from "../../src/lib/vault/bank";
+import { bankCommandSchema } from "../../src/lib/vault/bank-commands";
+import { exampleBackup } from "../fixtures/workspace-backup";
 
 const day = "2026-03-20";
 
@@ -202,6 +208,7 @@ test("a split starts at the gross remainder and returns to the last line's gross
   assert.deepEqual(stillSplit.assets, withAsset.assets);
 });
 
+/** Eight years is a fictional override to exercise the source field. */
 function furniturePurchase() {
   const { data, draft } = purchase();
   const original = editLine(data, draft, 0, { category: "furniture" });
@@ -235,24 +242,247 @@ test("asset fields survive method switches and deductions use the new schedule",
   assert.equal(review(reduced).totals.income, 521);
 });
 
-test("editing only the bill date currently replaces a manual depreciation choice", () => {
-  // Existing behaviour under review in docs/codebase-review.md. This is
-  // the editor's estimate before the user checks and saves the bill.
+/** General edits follow the same review path as the drawer. */
+function editBill(
+  data: Finance,
+  draft: ExpenseDraft,
+  patch: Partial<ExpenseDraft["expense"]>,
+) {
+  return patchExpense(
+    draft,
+    data,
+    patch,
+    expenseReview(data, draft, { pendingFiles: false }),
+    {
+      created: false,
+      manualStatus: false,
+      manualPeriod: false,
+      sameDates: false,
+    },
+  );
+}
+
+test("correcting a bill date retains the acquisition date and manual schedule", () => {
   const { data, desk } = furniturePurchase();
-  const before = expenseReview(data, desk, { pendingFiles: false });
-  const moved = patchExpense(desk, data, { date: "2026-03-21" }, before, {
-    created: false,
-    manualStatus: false,
-    manualPeriod: false,
-    sameDates: false,
+  const moved = editBill(data, desk, { date: "2026-03-21" });
+  assert.equal(moved.expense.date, "2026-03-21");
+  assert.equal(moved.expense.invoiceChecked, false);
+  assert.deepEqual(moved.assets, desk.assets);
+  assert.equal(moved.assets[0].date, day);
+  assert.equal(moved.assets[0].basis, "Example schedule");
+  for (const draft of [desk, moved])
+    assert.equal(
+      expenseReview(data, draft, { pendingFiles: false }).totals.depreciation,
+      1042,
+    );
+});
+
+test("a manual method follows the revised cost, including VAT status and line amount changes", () => {
+  const { data, desk } = furniturePurchase();
+  const doubled = editBill(data, desk, { total: 23800 });
+  const smallBusiness = editBill(data, desk, { status: "SMALL_BUSINESS" });
+  const line = editLine(data, desk, 0, { amount: 23800 });
+  const net = editLine(data, desk, 0, { amount: 20000, inclusive: false });
+  for (const draft of [doubled, line, net, smallBusiness]) {
+    assert.deepEqual(draft.assets, desk.assets);
+    const review = expenseReview(data, draft, { pendingFiles: false });
+    // The existing schedule includes ten months. Non-deductible VAT stays in cost.
+    assert.equal(
+      review.totals.depreciation,
+      draft === smallBusiness ? 1240 : 2083,
+    );
+  }
+  assert.deepEqual(
+    editLine(data, desk, 0, { vat: "reduced" }).assets,
+    desk.assets,
+  );
+});
+
+test("a saved or selected method is protected even when it matched a suggestion", () => {
+  const { data, draft } = purchase();
+  const auto = editLine(data, draft, 0, {
+    category: "furniture",
+    amount: 119000,
   });
-  const [asset] = moved.assets;
-  assert.equal(asset.date, day);
-  assert.equal(asset.method, "gwg");
-  assert.equal(asset.basis, undefined);
-  assert.equal(before.totals.depreciation, 1042);
-  const after = expenseReview(data, moved, { pendingFiles: false });
-  assert.equal(after.totals.depreciation, 10000);
+  assert.equal(auto.assets[0].method, "linear");
+  const cheaper = (draft: ExpenseDraft) =>
+    editLine(data, draft, 0, { amount: 11900 });
+  const named = updateExpenseAsset(auto, auto.assets[0], { name: "Desk" });
+  assert.equal(cheaper(named).assets[0].method, "gwg");
+  // The method was suggested. Editing only its useful life still accepts it.
+  const custom = updateExpenseAsset(named, named.assets[0], { years: 8 });
+  assert.deepEqual(cheaper(custom).assets, custom.assets);
+  const selected = updateExpenseAsset(named, named.assets[0], {
+    method: "linear",
+  });
+  assert.equal(
+    expenseChanges(selected, {
+      startingDraft: named,
+      initial: named,
+      saved: named,
+      pendingFiles: false,
+      checking: false,
+    }).dirty,
+    false,
+  );
+  const reopened = startingExpenseDraft(structuredClone(named));
+  for (const draft of [selected, reopened])
+    assert.deepEqual(cheaper(draft).assets, named.assets);
+  const review = updateExpenseAsset(named, named.assets[0], {
+    method: "review",
+  });
+  assert.equal(cheaper(review).assets[0].method, "review");
+  assert.equal(
+    depreciationPaused(review, review.expense.items[0], review.assets[0]),
+    false,
+  );
+});
+
+test("the bank command stores only the active asset and reopening protects the saved method", () => {
+  const { desk } = furniturePurchase();
+  function save(
+    workspace: ReturnType<typeof exampleBackup>,
+    draft: ExpenseDraft,
+  ) {
+    const data = finance(workspace);
+    const review = expenseReview(data, draft, { pendingFiles: false });
+    const command = expenseCommand(
+      draft,
+      data.ledger.revision,
+      undefined,
+      review,
+      {
+        blocked: false,
+        unchanged: false,
+        confirm: false,
+      },
+    );
+    assert.ok(command);
+    assert.equal("assetChoices" in command, false);
+    return bankWrite(workspace, JSON.parse(JSON.stringify(command))).backup;
+  }
+  const first = save(exampleBackup(), desk);
+  const ledger = first.ledger!;
+  const opened = startingExpenseDraft(draftOf(ledger, ledger.expenses[0]));
+  const corrected = editBill(finance(first), opened, { date: "2026-03-21" });
+  const second = save(first, corrected).ledger!;
+  assert.equal(second.revision, ledger.revision + 1);
+  assert.equal(second.expenses[0].date, "2026-03-21");
+  assert.deepEqual(draftOf(second, second.expenses[0]).assets, desk.assets);
+});
+
+test("a method outside its limits requires review and cannot silently become another deduction", () => {
+  const { data, draft } = purchase();
+  const auto = editLine(data, draft, 0, { category: "furniture" });
+  const chosen = updateExpenseAsset(auto, auto.assets[0], {
+    name: "Desk",
+    method: "gwg",
+  });
+  const atLimit = editLine(data, chosen, 0, {
+    amount: 80000,
+    inclusive: false,
+  });
+  const above = editLine(data, atLimit, 0, { amount: 80001 });
+  assert.equal(atLimit.assets[0].method, "gwg");
+  assert.deepEqual(above.assets[0], { ...chosen.assets[0], method: "review" });
+  assert.equal(
+    depreciationPaused(above, above.expense.items[0], above.assets[0]),
+    true,
+  );
+  const review = expenseReview(data, above, { pendingFiles: false });
+  assert.equal(review.totals.depreciation, 0);
+  assert.ok(
+    review.preview.reasons.includes(
+      "Review the asset, business use and depreciation.",
+    ),
+  );
+  const options = { blocked: false, unchanged: false, confirm: true };
+  assert.equal(expenseCommand(above, 0, undefined, review, options), undefined);
+  const save = expenseCommand(above, 0, undefined, review, {
+    ...options,
+    confirm: false,
+  })!;
+  assert.equal(save.assets[0].method, "review");
+  assert.deepEqual(bankCommandSchema.parse(save), save);
+  assert.deepEqual(
+    editLine(data, above, 0, { amount: 80000 }).assets,
+    chosen.assets,
+  );
+  const reopened = startingExpenseDraft({
+    expense: save.expense,
+    assets: save.assets,
+    payments: save.payments,
+  });
+  assert.equal(
+    editLine(data, reopened, 0, { amount: 80000 }).assets[0].method,
+    "review",
+  );
+});
+
+test("temporary review preserves the original schedule in the open draft only", () => {
+  const { data, desk } = furniturePurchase();
+  for (const date of ["", "2099-03-20"]) {
+    const blocked = editBill(data, desk, { date });
+    assert.equal(blocked.assets[0].method, "review");
+    const review = expenseReview(data, blocked, { pendingFiles: false });
+    assert.deepEqual(review.preview.entries, []);
+    assert.deepEqual(
+      editBill(data, blocked, { date: day }).assets,
+      desk.assets,
+    );
+  }
+  const noStatus = editBill(data, desk, { status: "NOT_SET" });
+  assert.equal(noStatus.assets[0].method, "review");
+  assert.deepEqual(
+    editBill(data, noStatus, { status: "REGULAR" }).assets,
+    desk.assets,
+  );
+  const mixed = editLine(data, desk, 0, { business: 5000 });
+  assert.equal(mixed.assets[0].method, "review");
+  const renamed = updateExpenseAsset(mixed, mixed.assets[0], {
+    name: "Writing desk",
+  });
+  const restored = editLine(data, renamed, 0, { business: 10000 });
+  assert.deepEqual(restored.assets[0], {
+    ...desk.assets[0],
+    name: "Writing desk",
+  });
+  const foreign = changeExpenseCurrency(desk, data, "GBP", false);
+  assert.equal(foreign.assets[0].method, "review");
+  assert.deepEqual(
+    changeExpenseCurrency(foreign, data, "EUR", false).assets,
+    desk.assets,
+  );
+});
+
+test("an asset choice stays with its own item and category on a split bill", () => {
+  const { data, desk } = furniturePurchase();
+  const split = editBill(
+    data,
+    desk,
+    addExpenseItem(desk.expense, desk.expense.total),
+  );
+  const two = editLine(data, split, 1, {
+    category: "furniture",
+    amount: 11900,
+    vat: "standard",
+  });
+  const next = editBill(data, two, {
+    total: 23800,
+    date: "2026-03-21",
+    status: "SMALL_BUSINESS",
+  });
+  assert.deepEqual(next.assets[0], desk.assets[0]);
+  assert.equal(next.assets[1].method, "gwg");
+  const ordinary = editLine(data, next, 0, { category: "office" });
+  assert.deepEqual(ordinary.assets, [next.assets[1]]);
+  const restored = editLine(data, ordinary, 0, { category: "furniture" });
+  assert.deepEqual(
+    restored.assets.find((asset) => asset.itemId === desk.expense.items[0].id),
+    desk.assets[0],
+  );
+  const { assets } = removeExpenseItem(restored, restored.expense.items[0]);
+  assert.deepEqual(assets, [next.assets[1]]);
 });
 
 test("linking the dates moves them together while explicit receipt and period choices stay put", () => {

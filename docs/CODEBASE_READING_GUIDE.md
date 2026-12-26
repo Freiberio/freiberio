@@ -72,7 +72,7 @@ Follow [GBP settlement](#3-convert-gbp-to-eur) and [expense entry](#4-record-an-
 
 Compare [exchange.ts](../src/lib/exchange.ts) with [sterlingPreview](../src/lib/accounting/2026/currency.ts). Use [conversion tests](../tests/unit/payment-conversion.test.ts) for the bank amount and [sterling tests](../tests/unit/sterling.test.ts) for the dated tax amounts.
 
-Spend the last 10 minutes on [the expense editor](architecture.md#expense-editor). Read `ExpenseEditor` and [the draft tests](../tests/unit/expense-draft.test.ts) together. Trace `ExpenseItem` → `expenseItemChange` → `patchExpense` → `expenseReview`. Skim the markup. Compare hiding the useful life field with [changing the bill date](codebase-review.md#manual-depreciation-can-be-replaced).
+Spend the last 10 minutes on [the expense editor](architecture.md#expense-editor). Read `ExpenseEditor` and [the draft tests](../tests/unit/expense-draft.test.ts) together. Trace `ExpenseItem` → `expenseItemChange` → `patchExpense` → `expenseReview`. Skim the markup. Follow the [bill date correction](codebase-review.md#manual-depreciation-can-be-replaced) through [startingExpenseDraft and updateExpenseAsset](../src/lib/expense-draft.ts). Compare an untouched suggestion with a saved method. At [expenseCommand](../src/lib/expense-review.ts), identify what survives a save while the asset needs review.
 
 - [ ] Explain which changes affect only the display, which require a save and which invalidate a tax confirmation.
 

@@ -18,11 +18,13 @@ export function ExpenseAsset({
   item,
   expense,
   asset,
+  paused,
   update,
 }: {
   item: Item;
   expense: Expense;
   asset: Asset;
+  paused: boolean;
   update: (changes: Partial<Asset>) => void;
 }) {
   const { t } = useLanguage();
@@ -93,6 +95,13 @@ export function ExpenseAsset({
           </label>
         )}
       </div>
+      {paused && (
+        <small role="status">
+          {t(
+            "Your previous depreciation method is unavailable. Saving now will keep this asset under review.",
+          )}
+        </small>
+      )}
       {asset.method === "linear" && asset.years !== options.life && (
         <label>
           {t("Reason or source for the useful life")}

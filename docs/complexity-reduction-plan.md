@@ -132,7 +132,7 @@ Keep the complete draft in [ExpenseEditor](../src/components/expenses/expense-ed
 5. Separate [individual item editing](../src/components/expenses/expense-items.tsx).
 6. Isolate [draft updates](../src/lib/expense-draft.ts) such as `patchExpense`, `addExpenseItem` and `removeExpenseItem` for [independent tests](../tests/unit/expense-draft.test.ts).
 
-Use the [editor checks](testing.md#reviewing-the-drawer-and-workspace) to review mixed-item expenses, rounding and contextual fields. Hide and restore fields to check that temporary changes preserve input. Track the [manual depreciation issue](codebase-review.md#manual-depreciation-can-be-replaced) separately.
+Use the [editor checks](testing.md#reviewing-the-drawer-and-workspace) to review mixed-item expenses, rounding and contextual fields. Hide and restore fields to check that temporary changes preserve input.
 
 **Completion criterion.** Each expense section has a clear responsibility, with consistent calculations and predictable state ownership.
 
@@ -206,8 +206,9 @@ The reliability and data integrity phase follows P7. The numbers below refer to 
 
 - [x] **P0.1** — Protect [open forms across tabs](codebase-review.md#confirmed-lost-edit-in-two-tabs). Reject stale saves and retain the user's input.
 - [x] **P0.2** — Bind [queued work](codebase-review.md#queued-edits-across-a-lock) to the submitting session and isolate delayed errors.
+- [x] **P0.3** — Preserve [manual depreciation choices](codebase-review.md#manual-depreciation-can-be-replaced) across edits and flag unavailable methods for review.
 - [ ] Review [financial decisions](codebase-review.md#financial-decisions). Separate reproducible data loss from cases that need a decision on VAT periods, currency support or corrections.
-- [ ] Review [bank history, classification, restored drafts and timer limits](codebase-review.md#p1--add-regression-cases-before-extending-the-affected-paths), [manual depreciation](codebase-review.md#manual-depreciation-can-be-replaced) and [tracker totals after midnight](codebase-review.md#tracker-totals-after-midnight). Check the [empty allocation input](codebase-review.md#empty-allocation-input), [order-sensitive comparisons](codebase-review.md#p2--improve-readability-in-small-tested-steps) and [queued file list](codebase-review.md#p7--review-local-dispatch).
+- [ ] Review [bank history, classification, restored drafts and timer limits](codebase-review.md#p1--add-regression-cases-before-extending-the-affected-paths) and [tracker totals after midnight](codebase-review.md#tracker-totals-after-midnight). Check the [empty allocation input](codebase-review.md#empty-allocation-input), [order-sensitive comparisons](codebase-review.md#p2--improve-readability-in-small-tested-steps) and [queued file list](codebase-review.md#p7--review-local-dispatch).
 - [ ] For each confirmed defect, capture the failing case, fix it in its own change and verify the expected result. Update tests that deliberately demonstrate the old behaviour. Record the outcome and link the regression test in the review.
 
 **Completion criterion.** Each finding has a verified fix, a documented reason to retain the behaviour, or an explicit follow-up identifying the decision or evidence still needed.

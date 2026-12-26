@@ -29,13 +29,37 @@ import {
 import { taxSettingsOn } from "./profile-history";
 
 /**
- * Suggest an asset method only when the supported year, currency, business use and
- * VAT treatment allow it. Other eligible assets remain for manual review.
+ * The open editor can remember a choice while the active asset needs review
+ * or its category is temporarily hidden. Only active records go to the vault.
+ */
+export type ExpenseEditorDraft = ExpenseDraft & {
+  assetChoices?: ReadonlyMap<string, Asset>;
+};
+
+function choiceKey(item: Item) {
+  return item.id + ":" + item.category;
+}
+
+/** Distinguish a temporarily unavailable method from choosing review deliberately. */
+export function depreciationPaused(
+  draft: ExpenseEditorDraft,
+  item: Item,
+  asset: Asset,
+) {
+  const choice = draft.assetChoices?.get(choiceKey(item));
+  return asset.method === "review" && !!choice && choice.method !== "review";
+}
+
+/**
+ * Use the same supported circumstances as the automatic suggestion. A
+ * previously chosen method outside its limits must never turn into a
+ * different deduction just because the user corrected a bill.
  */
 function suggest(
   item: Item,
   expense: Expense,
   previousAsset?: Asset,
+  chosen?: Asset,
 ): Asset | undefined {
   const options = assetOptions(item, expense);
   if (!options) return;
@@ -48,6 +72,14 @@ function suggest(
     expense.status !== "OTHER_EXEMPT" &&
     !isReverse(item.vat) &&
     !["pending", "import", "foreign"].includes(item.vat);
+  if (chosen) {
+    const available =
+      automatic &&
+      (chosen.method !== "gwg" || (options.gwg && chosen.standalone)) &&
+      (chosen.method !== "it" || options.it);
+    return available ? chosen : { ...chosen, method: "review" };
+  }
+
   const method = !automatic
     ? "review"
     : options.gwg && standalone
@@ -69,36 +101,68 @@ function suggest(
 }
 
 /** Only general bill edits reconsider every asset. A line edit supplies its own list. */
-function suggestedAssets(expense: Expense, previous: Asset[]) {
+function suggestedAssets(expense: Expense, draft: ExpenseEditorDraft) {
   return expense.items.flatMap(
     (item) =>
       suggest(
         item,
         expense,
-        previous.find((asset) => asset.itemId === item.id),
+        draft.assets.find((asset) => asset.itemId === item.id),
+        draft.assetChoices?.get(choiceKey(item)),
       ) ?? [],
   );
 }
 
-/**
- * Editing the asset itself bypasses automatic suggestions. Changing the
- * method can hide the useful life and its source without discarding either.
- */
+/** A name or acquisition date alone does not accept a suggested method. */
 export function updateExpenseAsset(
-  draft: ExpenseDraft,
+  draft: ExpenseEditorDraft,
   asset: Asset,
   changes: Partial<Asset>,
-): ExpenseDraft {
-  return {
+): ExpenseEditorDraft {
+  const item = draft.expense.items.find((line) => line.id === asset.itemId);
+  if (!item || !draft.assets.includes(asset)) return draft;
+  const key = choiceKey(item);
+  const chosen = draft.assetChoices?.get(key);
+  const edited = { ...asset, ...changes };
+  const next = {
     ...draft,
     assets: draft.assets.map((current) =>
-      current === asset ? { ...asset, ...changes } : current,
+      current === asset ? edited : current,
     ),
   };
+  if (
+    !chosen &&
+    changes.method === undefined &&
+    changes.years === undefined &&
+    changes.basis === undefined &&
+    changes.standalone === undefined
+  )
+    return next;
+
+  // Editing a name while the method is temporarily unavailable must not
+  // turn the displayed review state into a deliberate choice of review.
+  const assetChoices = new Map(draft.assetChoices);
+  assetChoices.set(key, { ...(chosen ?? asset), ...changes });
+  return { ...next, assetChoices };
 }
 
-/** Seed missing VAT choices once when the editor opens. */
-export function startingExpenseDraft(initial: ExpenseDraft): ExpenseDraft {
+/** A saved method is a decision, even if it matches today's suggestion. */
+function savedAssetChoices({ expense, assets }: ExpenseDraft) {
+  const choices = new Map<string, Asset>();
+  for (const asset of assets) {
+    const item = expense.items.find((line) => line.id === asset.itemId);
+    if (item) choices.set(choiceKey(item), asset);
+  }
+  return choices;
+}
+
+/** Seed the saved decisions and missing VAT choices once when the editor opens. */
+export function startingExpenseDraft(
+  initial: ExpenseDraft,
+): ExpenseEditorDraft {
+  const draft = initial.assets.length
+    ? { ...initial, assetChoices: savedAssetChoices(initial) }
+    : initial;
   const expense = initial.expense;
   const day = expense.vatDate ? null : suggestedExpenseVatDate(expense);
   // Older unreviewed fees can still have no VAT choice. Suggest the same
@@ -106,9 +170,9 @@ export function startingExpenseDraft(initial: ExpenseDraft): ExpenseDraft {
   const suggestFee = expense.items.some(
     (item) => feeCategory(item.category) && item.vat === "pending",
   );
-  if (!day && !suggestFee) return initial;
+  if (!day && !suggestFee) return draft;
   return {
-    ...initial,
+    ...draft,
     expense: {
       ...expense,
       vatDate: day ?? expense.vatDate,
@@ -202,13 +266,13 @@ function updatedVatDate(
  * suggestions for the whole draft.
  */
 export function patchExpense(
-  expenseDraft: ExpenseDraft,
+  expenseDraft: ExpenseEditorDraft,
   data: Finance,
   patch: Partial<Expense>,
   { needsDates, suggested, suggestedDay, preview }: ExpenseReviewResult,
   { created, preferred, manualStatus, manualPeriod, sameDates }: EditContext,
   updatedAssets?: Asset[],
-): ExpenseDraft {
+): ExpenseEditorDraft {
   const previousExpense = expenseDraft.expense;
   const expense = { ...previousExpense, ...patch };
   if (created && patch.date && !manualStatus && patch.status === undefined)
@@ -289,9 +353,7 @@ export function patchExpense(
     payments,
     assets:
       updatedAssets ??
-      (reset
-        ? suggestedAssets(expense, expenseDraft.assets)
-        : expenseDraft.assets),
+      (reset ? suggestedAssets(expense, expenseDraft) : expenseDraft.assets),
   };
 }
 
@@ -300,12 +362,12 @@ export function patchExpense(
  * All earlier payment links and valuations belong to the previous currency.
  */
 export function changeExpenseCurrency(
-  expenseDraft: ExpenseDraft,
+  expenseDraft: ExpenseEditorDraft,
   data: Finance,
   currency: CurrencyCode,
   created: boolean,
   preferred?: BankTransaction,
-): ExpenseDraft {
+): ExpenseEditorDraft {
   const previousExpense = expenseDraft.expense;
   const ledger = data.ledger;
   const available = preferred
@@ -347,9 +409,10 @@ export function changeExpenseCurrency(
         ]
       : [];
   return {
+    ...expenseDraft,
     expense,
     payments,
-    assets: suggestedAssets(expense, expenseDraft.assets),
+    assets: suggestedAssets(expense, expenseDraft),
   };
 }
 
@@ -377,7 +440,7 @@ export function removeExpenseItem(draft: ExpenseDraft, item: Item) {
  * determine the bill total. For mixed items the user retains control of that total.
  */
 export function expenseItemChange(
-  expenseDraft: ExpenseDraft,
+  expenseDraft: ExpenseEditorDraft,
   item: Item,
   changes: Partial<Item>,
   {
@@ -395,7 +458,12 @@ export function expenseItemChange(
   const asset =
     changes.deduction !== undefined || changes.input !== undefined
       ? previous
-      : suggest(next, expense, changes.category ? undefined : previous);
+      : suggest(
+          next,
+          expense,
+          next.category === item.category ? previous : undefined,
+          expenseDraft.assetChoices?.get(choiceKey(next)),
+        );
   const update: Partial<Expense> = { items };
   if (
     !fee &&

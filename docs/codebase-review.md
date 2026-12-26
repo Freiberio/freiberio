@@ -24,6 +24,12 @@ The same check protects project and time-entry edits, entry deletion, a running 
 
 A lock cannot retract a PUT already sent. [Checking uncertain outcomes](#ownership-recovery-and-deployment) remains separate work.
 
+### Manual depreciation can be replaced
+
+**P0.3 · Fixed 26 December 2026.** A one-day bill date correction used to change the [furniture example](accounting.md#assets-and-remaining-review-cases) from €10.42 to €100 in the first-year preview. The editor kept the acquisition date but reapplied the low-value suggestion and dropped the basis for the chosen useful life.
+
+[The editor](architecture.md#expense-editor) now retains a saved or manually chosen method when still applicable. If the method becomes unavailable it shows a warning and requires review. [Draft tests](../tests/unit/expense-draft.test.ts) cover the €800 boundary, split purchases, VAT and currency changes and saving and reopening through `bankWrite`. [The drawer test](../tests/browser/drawer-browser.ts) checks the correction and temporary loss of eligibility in both languages. Previously overwritten choices cannot be inferred from the current bill.
+
 ### Financial decisions
 
 1. **A December sale can be confirmed in Q1.** Start with `allocate(receivables([10000], [11900]), 0, 11900)` from [receivables](../tests/fixtures/receivables.ts). The service ends 1 December, issue is 2 December and payment is 10 December 2026. In Tax review open the €119 payment and select Q1 2026. [The period field](../src/components/vat-period-field.tsx) offers to return to the suggested Q4. **Complete tax review** still succeeds and saves 1 January as the period marker.
@@ -61,12 +67,6 @@ A lock cannot retract a PUT already sent. [Checking uncertain outcomes](#ownersh
 | **A second year needs more than a rules table.** | [accounting.ts](../src/lib/accounting.ts) re-exports 2026 functions. [summary](../src/lib/accounting/reporting.ts) uses the reporting calculator for review when a year lacks a worksheet. [Taxes](../src/components/taxes.tsx) reads help and descriptions from `reportingRules`. [Exchange data](../src/lib/exchange.ts) fixes the URL, title and month keys to 2026. Test two years side by side, including old confirmations, January rent attributed to December, field help and missing rates. Follow [adding a tax year](accounting.md#adding-a-tax-year). |
 | **Capacity is unmeasured.** | [refresh](../src/lib/vault/client.ts) fetches a whole envelope even at an unchanged revision. The workspace polls every 30 seconds and [Home](../src/components/home-dashboard.tsx) has a 60-second refresh. A bank save clones and validates a graph, then serializes and encrypts it. The [64 MiB plaintext](../src/lib/workspace-backup.ts) and [90 MiB request](../src/lib/vault/format.ts) limits do not establish comfortable use. Measure bytes, peak memory and latency with the [planned stress data](tax-year-testing.md#planned-stress-tests) before changing persistence. |
 
-### Manual depreciation can be replaced
-
-Reproduced on 26 December 2026 with [a draft test](../tests/unit/expense-draft.test.ts) and the pre-refactor code. A €119 gross furniture purchase on 20 March 2026 with €19 input VAT, full business use and eight-year straight-line depreciation shows €10.42 for the first year. Change just the bill date to 21 March. [patchExpense](../src/lib/expense-draft.ts) keeps the asset acquisition date but reapplies the low-value asset suggestion, drops the recorded source and changes the estimate to €100. This is a draft preview. Saving and tax confirmation are separate decisions.
-
-**Follow-up** — Decide when to retain an explicit choice and when to ask for a new review. Check date, amount and VAT status edits on bills with several assets. Merely hiding a manual field by switching methods already preserves its value.
-
 ## P2 · Improve readability in small, tested steps
 
 Reviewed again on 26 December 2026. The [drawer decision table](testing.md#finance-drawer-decisions) and [module index](architecture.md#module-index) now separate preview rules from UI state and independent validation. Components call [typed local operations](../src/lib/vault/local.ts). The underlying dispatcher still uses JSON and local responses to preserve queue, CSV and error behaviour.
@@ -75,7 +75,7 @@ Reviewed again on 26 December 2026. The [drawer decision table](testing.md#finan
 
 ## P3 · Simplify the expense editor
 
-The [expense sections](architecture.md#expense-editor) share a single parent draft. [Draft and drawer checks](testing.md#reviewing-the-drawer-and-workspace) cover rounding, mixed VAT, evidence and temporary field visibility. The [manual depreciation finding](#manual-depreciation-can-be-replaced) remains open.
+The [expense sections](architecture.md#expense-editor) share a single parent draft. [Draft and drawer checks](testing.md#reviewing-the-drawer-and-workspace) cover rounding, mixed VAT, evidence and temporary field visibility. [P0.3](#manual-depreciation-can-be-replaced) covers manual depreciation choices.
 
 ## P4 · Break down the workspace application
 
@@ -89,7 +89,7 @@ Reproduced before and after the split with a simulated Berlin clock and fictiona
 
 ## P5 · Organise accounting calculations
 
-The [accounting modules](architecture.md#accounting-calculations) keep the same preview and reporting interfaces. The [financial decisions](#financial-decisions) and [manual depreciation issue](#manual-depreciation-can-be-replaced) remain open.
+The [accounting modules](architecture.md#accounting-calculations) keep the same preview and reporting interfaces. The [financial decisions](#financial-decisions) remain open. [P0.3](#manual-depreciation-can-be-replaced) changed how the editor retains decisions, leaving the calculation rules intact.
 
 ### Empty allocation input
 

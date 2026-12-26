@@ -13,7 +13,12 @@ import {
   type impact,
 } from "@/lib/accounting";
 import type { Category } from "@/lib/expense-categories";
-import { addExpenseItem, removeExpenseItem } from "@/lib/expense-draft";
+import {
+  addExpenseItem,
+  depreciationPaused,
+  removeExpenseItem,
+  type ExpenseEditorDraft,
+} from "@/lib/expense-draft";
 import type { ExpenseReviewResult } from "@/lib/expense-review";
 import {
   feeCategory,
@@ -171,7 +176,7 @@ function ExpenseItem({
   remove,
   updateAsset,
 }: {
-  draft: ExpenseDraft;
+  draft: ExpenseEditorDraft;
   expenses: Expense[];
   item: Item;
   index: number;
@@ -298,6 +303,7 @@ function ExpenseItem({
           item={item}
           expense={expense}
           asset={asset}
+          paused={depreciationPaused(draft, item, asset)}
           update={(changes) => updateAsset(asset, changes)}
         />
       )}
@@ -319,7 +325,7 @@ export function ExpenseItems({
   updateAsset,
 }: {
   expenses: Expense[];
-  draft: ExpenseDraft;
+  draft: ExpenseEditorDraft;
   preview: ExpenseReviewResult["preview"];
   fee: boolean;
   formId: string;
