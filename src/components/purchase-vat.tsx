@@ -1,6 +1,7 @@
 /**
  * @file Choose a VAT treatment for one purchase line. The selected group controls
- * which reasons apply. See expenses/expense-vat.tsx and src/lib/accounting.ts.
+ * which reasons apply. See expenses/expense-vat.tsx and the purchase VAT
+ * timing in src/lib/accounting/2026/vat.ts.
  */
 
 "use client";

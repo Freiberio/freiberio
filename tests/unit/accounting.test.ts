@@ -230,6 +230,23 @@ test("2026 category coverage, mixed rates and professional share", () => {
   );
   assert.equal(impact(d.expense.items[0], "SMALL_BUSINESS").input, 0);
 });
+
+test("a later blocked asset suppresses earlier VAT and keeps the bill's review order", () => {
+  const draft = example();
+  const { expense } = draft;
+  assert.ok(expensePreview(draft).entries.some((entry) => entry.form === "UStVA"));
+
+  expense.items.push({ ...newItem(11900), category: "computer", vat: "pending" });
+  expense.total += 11900;
+  const preview = expensePreview(draft);
+  assert.equal(preview.items[0].input, 1900);
+  assert.deepEqual(preview.entries, []);
+  assert.deepEqual(preview.reasons, [
+    "Choose a VAT treatment for each item.",
+    "Review the asset, business use and depreciation.",
+  ]);
+});
+
 test("professional use excludes private spending before any extra deduction limit", () => {
   const d = example();
   const item = d.expense.items[0];
@@ -475,8 +492,13 @@ test("asset thresholds, residual values and acquisition month", () => {
     standalone: true,
   };
   const rows = assetSchedule(a, 60001);
-  assert.equal(rows[0].amount, 10000);
-  assert.equal(rows.at(-1)?.remaining, 0);
+  // At 18 months the cumulative amount is exactly half a cent above €300.
+  assert.deepEqual(rows, [
+    { year: 2026, amount: 10000, remaining: 50001 },
+    { year: 2027, amount: 20001, remaining: 30000 },
+    { year: 2028, amount: 20000, remaining: 10000 },
+    { year: 2029, amount: 10000, remaining: 0 },
+  ]);
   assert.equal(
     rows.reduce((s, x) => s + x.amount, 0),
     60001,

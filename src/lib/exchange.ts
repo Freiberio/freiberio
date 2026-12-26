@@ -5,7 +5,10 @@
  */
 
 import { z } from "zod";
+import { ratio } from "./accounting/calculations/rounding";
 import { currencyCodes, currencyDigits, type CurrencyCode } from "./billing";
+
+export { ratio };
 
 export const rateSchema = z
   .string()
@@ -25,20 +28,6 @@ export const valuationSchema = z.strictObject({
  * evidence, even when the editor displays the reciprocal.
  */
 export type Valuation = z.infer<typeof valuationSchema>;
-
-/**
- * Work on magnitudes. Adding half the divisor gives half-up rounding for nonnegative
- * values and BigInt keeps the intermediate product exact.
- * @throws Error for a negative product, nonpositive divisor or unsafe result.
- */
-export function ratio(amount: number, n: number | bigint, d: number | bigint) {
-  const a = BigInt(amount) * BigInt(n),
-    b = BigInt(d);
-  const rounded = Number((a + b / 2n) / b);
-  if (a < 0n || b <= 0n || !Number.isSafeInteger(rounded))
-    throw new Error("Check the amount and rate.");
-  return rounded;
-}
 
 /**
  * Convert a nonnegative amount in source minor units to target minor units.
