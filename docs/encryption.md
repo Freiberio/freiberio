@@ -51,7 +51,9 @@ For background on the device passphrase work factor, see [OWASP's password stora
 
 ## Architecture and limits
 
-`src/lib/vault/crypto.ts` implements the versioned cryptographic format. `data.ts`, `workspace.ts` and `invoices.ts` contain browser business logic. `client.ts` keeps the unlocked session in memory, serializes local operations, sends only encrypted business payloads and synchronization metadata and publishes edits only after a successful server save. Failed operations leave the in-memory snapshot unchanged. Browser requests retain the existing view models; their `/api/workspace`-style identifiers are local dispatch names, not network destinations.
+[crypto.ts](../src/lib/vault/crypto.ts) implements the versioned cryptographic format. The [vault client](../src/lib/vault/client.ts) keeps the unlocked session in memory and serializes [local requests](architecture.md#local-dispatch-decision). Paths such as `/api/workspace` select browser operations. Only encrypted business payloads and synchronization metadata travel to the vault API. The client installs an edit after the server acknowledges the save and the session check passes.
+
+Locking closes the form. It cannot retract a PUT already sent, and a [submitted edit waiting in the queue](codebase-review.md#queued-edits-across-a-lock) can still run after unlocking. Check the saved record before retrying an interrupted operation.
 
 `GET /api/vault` authenticates and returns only the current account's envelope. `PUT /api/vault` checks authentication, exact origin, bounded streaming body size, strict envelope shape, workspace binding and expected revision. A conditional database update admits only one competing save; conflicts return 409 rather than silently merging or overwriting another device. Normal writes cannot change key ID. Explicit lost-key recovery can replace it after account authentication; as with deletion, someone controlling the account can destroy access but cannot decrypt the prior vault without its key.
 

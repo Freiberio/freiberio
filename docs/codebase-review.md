@@ -1,10 +1,10 @@
 # Codebase review and follow-up priorities
 
-Reviewed 25 December 2026 against the development version with payload format 8 and tax rules DE-2026.2. The findings below describe the current behaviour. Proposed changes need their own decisions and tests. The [release plan](development-backlog.md#release-plan) tracks readiness for real data.
+Reviewed 25–26 December 2026 against the development version with payload format 8 and tax rules DE-2026.2. The findings below describe the current behaviour. Proposed changes need their own decisions and tests. The [release plan](development-backlog.md#release-plan) tracks readiness for real data.
 
 Record defects found during the refactoring here. The [complexity reduction plan](complexity-reduction-plan.md#after-p7--review-the-documented-bugs) schedules a review of open findings after P7. The priorities below describe the urgency of each finding independently of the refactoring phases.
 
-**Evidence.** The client edit and the VAT period choice were reproduced in a browser with simulated routing and storage. The other worked examples were exercised through TypeScript functions in memory with fictional fixtures. UI reachability may vary. Other findings come from reading the implementation and tests. Tax, security and recovery still require independent review.
+**Evidence.** The client edit and the VAT period choice were reproduced in a browser with simulated routing and storage. The [queued edit](#queued-edits-across-a-lock) used the local app with simulated vault storage. Other worked examples were exercised through TypeScript functions in memory with fictional fixtures. UI reachability may vary. Other findings come from reading the implementation and tests. Tax, security and recovery still require independent review.
 
 ## P0 · Resolve before relying on the figures or storing real records
 
@@ -22,6 +22,20 @@ Record defects found during the refactoring here. The [complexity reduction plan
 **Regression coverage added 26 December 2026.** The [two-tab scenario](testing.md#workspace-screens) runs the app against an intercepted encrypted store. With the old snapshot, the first save gets a conflict and the notes stay open. After a second rename and background refresh, the list updates, the open form keeps its old name and submitting it overwrites the rename. Both outcomes were reproduced before and after the workspace split.
 
 **First follow-up** — Preserve both changes or surface an explicit conflict while retaining unsaved input. Update the [current behaviour assertion](../tests/browser/workspace-browser.ts) with the fix. Compare [draft version checks](../src/lib/vault/invoices.ts) and [transport conflicts](../tests/unit/vault-client.test.ts). Check project, profile and time forms for the same pattern.
+
+### Queued edits across a lock
+
+**A submitted edit can start after the workspace locks and reopens.** Reproduced during [P7](architecture.md#local-dispatch-decision) at `15741e3` on local DDEV. Two tabs shared one isolated Brave context so B’s lock signal reached A. The check used one fictional account and an in-memory encrypted store like the [timer browser fixture](../tests/browser/timer-browser.ts).
+
+1. Open Clients in both tabs at envelope revision 1. In A rename Home to Queued studio. Delay one focus-triggered `GET /api/vault` in A, allowing subsequent unlock requests through. Click **Save changes**. The edit waits behind the read.
+2. Lock the workspace from B. A returns to the unlock screen. Unlock A with the same key while the first read is still held. No PUT has been sent.
+3. Release the old read. The new session sends one PUT and displays Queued studio. The decrypted fixture contains the rename at revision 2.
+
+[writeLocal](../src/lib/vault/local.ts) copies the command before queuing. [workspaceRequest](../src/lib/vault/client.ts) calls `current()` and reads `generation` only when its turn starts. `stillOpen` rejects the old read, then the queued edit takes the reopened session.
+
+**Mocked client checks.** Keeping the vault locked returned 423 for both operations and sent no PUT. In a separate run, a delayed 401 from the old read locked the reopened session because `serverJson` calls `lockVault` before `refresh` can check the session. The 401 case has no browser reproduction.
+
+**Follow-up** — Define whether a lock should cancel every operation that has yet to start. Prefer binding work to the submitting session and rejecting retired work before any upload or save. Check the effect of a late 401 separately. Extend [vault-client tests](../tests/unit/vault-client.test.ts) and the [workspace browser scenario](../tests/browser/workspace-browser.ts) with the held read, same-owner reopen and a fresh edit that must still succeed. Keep the [already sent PUT](#ownership-recovery-and-deployment) case separate.
 
 ### Financial decisions
 
@@ -103,6 +117,12 @@ The [finance previews](architecture.md#finance-previews) repeat some checks for 
 - **Payment matching.** [rankExpenseMatches](../src/lib/expense-links.ts) and [billPairs](../src/lib/bill-pairs.ts) both look for bank payments with an unmatched balance and no link to this row. That eligibility check could be shared. Keep the selection rules separate. The manual picker can offer several payments on one bill. A pair suggestion skips the bill when more than one payment qualifies.
 - **Statement limits.** [expenseAllocations](../src/lib/ledger.ts) subtracts the saved links before applying the draft. [validateLedger](../src/lib/ledger-validation.ts) checks the entire resulting graph, including restored backups. Payment coverage uses `link.amount` in bill currency. Statement coverage uses `link.bankAmount` in bank currency.
 - **Invoice receipts.** [checkSettlement](../src/lib/payment-conversion.ts) can report a mismatch while the user is typing. [recordInvoiceReceipt](../src/lib/vault/bank-sales.ts) recomputes the net credit before writing. Both use [settlement](../src/lib/exchange.ts). Keep the independent checks so a command can be validated without the drawer.
+
+## P7 · Review local dispatch
+
+The [architecture review](architecture.md#local-dispatch-decision) recommends retaining the dispatcher. Prioritise the [queued edit across a lock](#queued-edits-across-a-lock) independently of any interface changes.
+
+**The command and its files have different lifetimes.** In an in-memory check, [saveBankCommand](../src/lib/vault/local.ts) received a fictional expense and one PDF. Changing the supplier and emptying the same file array immediately after submission saved the original supplier with no attachment. The command had already been serialized. File staging read the array later. The [expense editor](../src/components/expenses/expense-evidence.tsx) replaces its array and [incoming payments](../src/components/incoming-payment.tsx) create a fresh one. No dropped attachment was reproduced through either UI. Before adding another caller, decide whether to copy the list on submission and cover that choice in [vault-client tests](../tests/unit/vault-client.test.ts).
 
 ## Remaining documentation gaps
 

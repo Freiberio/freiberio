@@ -76,7 +76,7 @@ type LocalEdits = {
 
 /**
  * Refresh before reading a view. Keep the local Response so callers can
- * distinguish session expiry and consume CSV exports as blobs.
+ * distinguish session expiry and read CSV as text or errors as JSON.
  */
 export function readLocal(
   view: keyof LocalEdits | "dashboard",
@@ -104,8 +104,9 @@ export function writeLocal<K extends keyof LocalEdits>(
 
 /**
  * Submit a bank edit inside the unlocked tab. A receipt command settles a sale.
- * Files are originals for an expense or external invoice and travel separately
- * from the JSON copy so staging can add document IDs without editing the form.
+ * Staging adds document IDs to the JSON copy of the command. The originals
+ * for an expense or external invoice travel separately. The queue retains
+ * the file array by reference, so callers must leave it intact until completion.
  * Preserve the local status code so the drawer can recover from a stale Undo.
  */
 export async function saveBankCommand(
