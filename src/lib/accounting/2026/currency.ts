@@ -21,29 +21,35 @@ import { collectedVatLine, collector } from "./forms";
  */
 export function conversionFees({ ledger, rows }: Finance) {
   const values = new Map<string, number>();
-  const accounts = new Map(rows.map((r) => [r.id, r.currencyCode]));
+  const accounts = new Map(rows.map((row) => [row.id, row.currencyCode]));
   const targets = new Map(
-    ledger.matches.map((m) => [m.paymentId, accounts.get(m.bankId)]),
+    ledger.matches.map((match) => [
+      match.paymentId,
+      accounts.get(match.bankId),
+    ]),
   );
-  const payments = new Map(ledger.payments.map((p) => [p.id, p]));
-  for (const c of ledger.conversions) {
-    const p = payments.get(c.paymentId);
+  const payments = new Map(
+    ledger.payments.map((payment) => [payment.id, payment]),
+  );
+  for (const conversion of ledger.conversions) {
+    const payment = payments.get(conversion.paymentId);
     if (
-      c.fee === null || !c.feeExpense ||
-      c.feeCurrency !== "GBP" ||
-      p?.currency !== "GBP" ||
-      targets.get(c.paymentId) !== "EUR"
+      conversion.fee === null ||
+      !conversion.feeExpense ||
+      conversion.feeCurrency !== "GBP" ||
+      payment?.currency !== "GBP" ||
+      targets.get(conversion.paymentId) !== "EUR"
     )
       continue;
     const { fee } = settlement(
-      p.amount,
-      p.currency,
+      payment.amount,
+      payment.currency,
       "EUR",
-      c.rate,
-      c.fee,
-      c.feeCurrency,
+      conversion.rate,
+      conversion.fee,
+      conversion.feeCurrency,
     );
-    if (fee > 0 && fee <= maxBankAmount) values.set(c.feeExpense, fee);
+    if (fee > 0 && fee <= maxBankAmount) values.set(conversion.feeExpense, fee);
   }
   return values;
 }
@@ -55,84 +61,98 @@ export function conversionFees({ ledger, rows }: Finance) {
  */
 export function sterlingPreview(
   invoice: SalesInvoice,
-  p: Payment,
-  c: Conversion,
+  payment: Payment,
+  conversion: Conversion,
   kind: "standard" | "reduced" | "eu" | "export" | "domestic",
 ) {
   const { entries, vat, euer } = collector();
   if (invoice.status !== "REGULAR") return hold(unsupportedSale);
-  if (!supported(invoice.serviceDate))
-    return hold(unknownYear);
-  if (c.fee === null) return hold("Check the conversion fee before completing tax review.");
-  if ((nearBoundary(p.date) || nearBoundary(c.date)) && !c.oneOff)
-    return hold("Check whether this invoice payment was due on a regular schedule.");
-  const income = c.valuations.find((v) => v.purpose === "income");
-  const tax = c.valuations.find((v) => v.purpose === "vat");
+  if (!supported(invoice.serviceDate)) return hold(unknownYear);
+  if (conversion.fee === null)
+    return hold("Check the conversion fee before completing tax review.");
   if (
-    !income ||
-    !valuationSchema.safeParse(income).success ||
-    income.currency !== "GBP" ||
-    income.date !== p.date
+    (nearBoundary(payment.date) || nearBoundary(conversion.date)) &&
+    !conversion.oneOff
+  )
+    return hold(
+      "Check whether this invoice payment was due on a regular schedule.",
+    );
+  const incomeValuation = conversion.valuations.find(
+    (valuation) => valuation.purpose === "income",
+  );
+  const vatValuation = conversion.valuations.find(
+    (valuation) => valuation.purpose === "vat",
+  );
+  if (
+    !incomeValuation ||
+    !valuationSchema.safeParse(incomeValuation).success ||
+    incomeValuation.currency !== "GBP" ||
+    incomeValuation.date !== payment.date
   )
     return hold(
       "Enter the GBP receipt rate and source for the payment date under EÜR valuation.",
     );
   if (
-    !c.vatDate ||
-    ![invoice.serviceDate, p.date].some(
-      (day) => day.slice(0, 7) === c.vatDate!.slice(0, 7),
+    !conversion.vatDate ||
+    ![invoice.serviceDate, payment.date].some(
+      (day) => day.slice(0, 7) === conversion.vatDate!.slice(0, 7),
     ) ||
-    (kind === "eu" && c.vatDate.slice(0, 7) !== invoice.serviceDate.slice(0, 7))
+    (kind === "eu" &&
+      conversion.vatDate.slice(0, 7) !== invoice.serviceDate.slice(0, 7))
   )
     return hold(
       "Set the VAT reporting month for the service or, where permitted, receipt. EU B2B services use the service month.",
     );
   if (
-    !tax ||
-    !valuationSchema.safeParse(tax).success ||
-    tax.currency !== "GBP" ||
-    tax.date.slice(0, 7) !== c.vatDate.slice(0, 7)
+    !vatValuation ||
+    !valuationSchema.safeParse(vatValuation).success ||
+    vatValuation.currency !== "GBP" ||
+    vatValuation.date.slice(0, 7) !== conversion.vatDate.slice(0, 7)
   )
     return hold(
       "Enter the VAT rate and source for the reporting month under VAT valuation.",
     );
-  let proceeds, base, before;
-  const net = invoice.lines.reduce((a, l) => a + l.net, 0);
+  let receiptValue, vatBase, proceedsBeforeFee;
+  const invoiceNet = invoice.lines.reduce((sum, line) => sum + line.net, 0);
   try {
     // Keep gross value on receipt, net VAT base for the reporting month
     // (§ 16(6) UStG) and pre-fee exchange proceeds separate. The 2026
     // EÜR valuation method still needs independent review.
-    proceeds = euros(p.amount, income);
-    base = euros(net, tax);
-    before = settlement(
-      p.amount,
+    receiptValue = euros(payment.amount, incomeValuation);
+    vatBase = euros(invoiceNet, vatValuation);
+    proceedsBeforeFee = settlement(
+      payment.amount,
       "GBP",
       "EUR",
-      c.rate,
-      c.fee,
-      c.feeCurrency,
+      conversion.rate,
+      conversion.fee,
+      conversion.feeCurrency,
     ).before;
   } catch {
     return hold("Check the amount and rate.");
   }
-  if ([proceeds, base, before].some((v) => !v || v > maxBankAmount))
+  if (
+    [receiptValue, vatBase, proceedsBeforeFee].some(
+      (amount) => !amount || amount > maxBankAmount,
+    )
+  )
     return hold("Check the amount and rate.");
-  if (!c.fxReviewed)
+  if (!conversion.fxReviewed)
     return hold(
       "Verify the receipt, both valuations and attribution of the full conversion before confirming.",
     );
   if (kind === "standard" || kind === "reduced") {
-    const receivedNet = ratio(proceeds, net, p.amount);
-    euer(15, receivedNet, p.date);
-    euer(collectedVatLine, proceeds - receivedNet, p.date);
-  } else euer(16, proceeds, p.date);
-  vat(kind, base, c.vatDate);
+    const receivedNet = ratio(receiptValue, invoiceNet, payment.amount);
+    euer(15, receivedNet, payment.date);
+    euer(collectedVatLine, receiptValue - receivedNet, payment.date);
+  } else euer(16, receiptValue, payment.date);
+  vat(kind, vatBase, conversion.vatDate);
   // Compare before fees because the fee has its own expense. The 2026
   // gain/loss line choices are assumptions requiring independent review
   // (docs/accounting.md, “Confirming a GBP receipt in 2026”).
-  const difference = before - proceeds;
+  const difference = proceedsBeforeFee - receiptValue;
   if (difference) {
-    euer(difference > 0 ? 16 : 61, Math.abs(difference), c.date);
+    euer(difference > 0 ? 16 : 61, Math.abs(difference), conversion.date);
     entries.at(-1)!.difference = true;
   }
   return { entries, reason: null };

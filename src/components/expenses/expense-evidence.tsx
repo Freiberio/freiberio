@@ -18,7 +18,11 @@ import { useLanguage } from "../language-provider";
 type Patch = (update: Partial<Expense>) => void;
 
 /** Stay mounted with the draft during deletion prompts and other view changes. */
-export function useExpenseFiles(e: Expense, stored: Receipt[], busy: boolean) {
+export function useExpenseFiles(
+  expense: Expense,
+  stored: Receipt[],
+  busy: boolean,
+) {
   const [files, queue] = useState<File[]>([]);
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
@@ -34,7 +38,7 @@ export function useExpenseFiles(e: Expense, stored: Receipt[], busy: boolean) {
     setError("");
     try {
       const seen = new Set<string>();
-      const docs = new Set(e.documents);
+      const docs = new Set(expense.documents);
       const selected: File[] = [];
       for (const file of [...files, ...list]) {
         if (file.size > 10485760)
@@ -53,7 +57,7 @@ export function useExpenseFiles(e: Expense, stored: Receipt[], busy: boolean) {
       if (
         docs.size + selected.length > 100 ||
         stored.length + selected.length > 1000 ||
-        [...stored, ...selected].reduce((sum, f) => sum + f.size + 16, 0) >
+        [...stored, ...selected].reduce((sum, file) => sum + file.size + 16, 0) >
           100 * 1024 * 1024
       )
         throw new Error(
@@ -72,7 +76,7 @@ export function useExpenseFiles(e: Expense, stored: Receipt[], busy: boolean) {
 }
 
 export function ExpenseEvidence({
-  expense: e,
+  expense,
   stored,
   originals,
   statement,
@@ -122,7 +126,7 @@ export function ExpenseEvidence({
             <input
               type="checkbox"
               className="fee-statement-choice"
-              checked={!!e.feeStatementKept}
+              checked={!!expense.feeStatementKept}
               aria-describedby={formId + "-statement"}
               onChange={(ev) =>
                 patch({
@@ -139,22 +143,22 @@ export function ExpenseEvidence({
           </small>
         </div>
       )}
-      {e.documents.map((id) => (
+      {expense.documents.map((id) => (
         <ReceiptFile
           key={id}
-          file={stored.find((x) => x.id === id)!}
+          file={stored.find((receipt) => receipt.id === id)!}
           remove={() =>
             patch({
-              documents: e.documents.filter((ref) => ref !== id),
+              documents: expense.documents.filter((ref) => ref !== id),
             })
           }
         />
       ))}
-      {files.map((f, index) => (
+      {files.map((file, index) => (
         <ReceiptFile
-          key={f.name + f.lastModified + index}
-          file={f}
-          remove={() => queue(files.filter((x) => x !== f))}
+          key={file.name + file.lastModified + index}
+          file={file}
+          remove={() => queue(files.filter((other) => other !== file))}
         />
       ))}
       <div className="proof-actions">
@@ -195,8 +199,8 @@ export function ExpenseEvidence({
         <details className="receipt-options">
           <summary>
             {t("Receipt options")}
-            {e.external ? " · " + t(evidence(e, statement)) : ""}
-            {e.reference && " · " + e.reference}
+            {expense.external ? " · " + t(evidence(expense, statement)) : ""}
+            {expense.reference && " · " + expense.reference}
           </summary>
           <div className="finance-stack">
             <small>{t("PDF, JPEG, PNG or XML · 10 MB each.")}</small>
@@ -204,15 +208,15 @@ export function ExpenseEvidence({
               {t("Document reference")}
               <input
                 maxLength={250}
-                required={e.external}
-                value={e.reference}
+                required={expense.external}
+                value={expense.reference}
                 onChange={(ev) => patch({ reference: ev.target.value })}
               />
             </label>
             <label className="inline-check">
               <input
                 type="checkbox"
-                checked={e.external}
+                checked={expense.external}
                 onChange={(ev) => patch({ external: ev.target.checked })}
               />
               {t("I keep the evidence elsewhere under this reference.")}

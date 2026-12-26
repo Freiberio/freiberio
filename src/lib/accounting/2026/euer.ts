@@ -4,7 +4,7 @@
  * See docs/accounting.md#amounts-and-instalments.
  */
 
-import type { Draft, Item } from "../../ledger";
+import type { ExpenseDraft, Item } from "../../ledger";
 import { distribute, part } from "../calculations/allocation";
 import type { collector } from "./forms";
 import type { Impact } from "./items";
@@ -22,7 +22,7 @@ export function nearBoundary(day: string) {
  * Only the fee generated for a single conversion has a fixed, linked payment. A
  * category label alone cannot establish that relationship.
  */
-export function yearEndConversionFee({ expense, payments }: Draft) {
+export function yearEndConversionFee({ expense, payments }: ExpenseDraft) {
   const [payment] = payments;
   return payments.length === 1 && payment.method === "conversion" &&
     payment.amount === expense.total && payment.currency === expense.currency &&
@@ -61,8 +61,8 @@ export function rentEuerYear(item: Item, paidOn: string): number | null {
  */
 export function cumulativeShares(items: Impact[], paid: number) {
   const gross = distribute(items, paid);
-  return items.map((item, k) => {
-    const business = part(gross[k], item.business, item.gross);
+  return items.map((item, index) => {
+    const business = part(gross[index], item.business, item.gross);
     // Divide the business share into cost and residual input VAT. For
     // €9.99 of a €19.98 purchase at 19%, this assigns €8.40 to cost
     // and €1.59 to input VAT. The next instalment gets the other cent.
@@ -72,7 +72,7 @@ export function cumulativeShares(items: Impact[], paid: number) {
       deductible,
       input: business - cost,
       disallowed: cost - deductible,
-      private: gross[k] - business,
+      private: gross[index] - business,
     };
   });
 }
@@ -82,7 +82,7 @@ export function cumulativeShares(items: Impact[], paid: number) {
  * linked GBP fees separately because their amount comes from settlement.
  */
 export function postExpensePayments(
-  { expense, payments }: Draft,
+  { expense, payments }: ExpenseDraft,
   items: Impact[],
   euer: ReturnType<typeof collector>["euer"],
 ) {
@@ -90,22 +90,26 @@ export function postExpensePayments(
   // its own would make the total depend on the number of instalments.
   let cumulative = 0;
   let previous = cumulativeShares(items, 0);
-  for (const p of [...payments].sort(
+  for (const payment of [...payments].sort(
     (a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id),
   )) {
-    cumulative += p.amount;
+    cumulative += payment.amount;
     const next = cumulativeShares(items, cumulative);
-    next.forEach((value, k) => {
-      const item = expense.items[k];
+    next.forEach((value, index) => {
+      const item = expense.items[index];
       // Only the 2026 worksheet has verified field mappings. Keep the actual
       // payment date on its contribution even when it falls in an adjacent year.
-      if (item.category === "homeRent" && rentEuerYear(item, p.date) !== rules.year) return;
+      if (
+        item.category === "homeRent" &&
+        rentEuerYear(item, payment.date) !== rules.year
+      )
+        return;
       const line = category2026[item.category];
       // Asset principal was already handled by the depreciation schedule.
       // Its paid input VAT still belongs on 2026 EÜR line 58.
       if (typeof line === "number")
-        euer(line, value.deductible - previous[k].deductible, p.date);
-      euer(58, value.input - previous[k].input, p.date);
+        euer(line, value.deductible - previous[index].deductible, payment.date);
+      euer(58, value.input - previous[index].input, payment.date);
     });
     previous = next;
   }

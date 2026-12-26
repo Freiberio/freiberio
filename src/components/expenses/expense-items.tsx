@@ -18,7 +18,7 @@ import type { ExpenseReviewResult } from "@/lib/expense-review";
 import {
   feeCategory,
   type Asset,
-  type Draft,
+  type ExpenseDraft,
   type Expense,
   type Item,
 } from "@/lib/ledger";
@@ -39,7 +39,7 @@ function RentPeriodFields({
   edit,
 }: {
   item: Item;
-  payments: Draft["payments"];
+  payments: ExpenseDraft["payments"];
   edit: EditLine;
 }) {
   const { t, formatDay } = useLanguage();
@@ -75,18 +75,18 @@ function RentPeriodFields({
       </div>
       <div aria-live="polite">
         {payments
-          .filter((p) => p.date)
-          .map((p) => {
-            const year = rentEuerYear(item, p.date);
+          .filter((payment) => payment.date)
+          .map((payment) => {
+            const year = rentEuerYear(item, payment.date);
             return (
-              <p className="field-note" key={p.id}>
+              <p className="field-note" key={payment.id}>
                 {year === null
                   ? t(
                       "Paid on {date}. Enter the rent month and contractual due date to check the year-end rule.",
-                      { date: formatDay(p.date) },
+                      { date: formatDay(payment.date) },
                     )
                   : t("Paid on {date} · EÜR year {year}", {
-                      date: formatDay(p.date),
+                      date: formatDay(payment.date),
                       year,
                     })}
                 {year !== null &&
@@ -171,7 +171,7 @@ function ExpenseItem({
   remove,
   updateAsset,
 }: {
-  draft: Draft;
+  draft: ExpenseDraft;
   expenses: Expense[];
   item: Item;
   index: number;
@@ -319,7 +319,7 @@ export function ExpenseItems({
   updateAsset,
 }: {
   expenses: Expense[];
-  draft: Draft;
+  draft: ExpenseDraft;
   preview: ExpenseReviewResult["preview"];
   fee: boolean;
   formId: string;

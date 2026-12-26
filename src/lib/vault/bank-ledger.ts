@@ -37,21 +37,21 @@ export function beginBankChange(
 
 /**
  * Append a serialized payload now so later in-place edits cannot change history.
- * @param before - Action-specific evidence. Usually the prior record, but a confirmed
- *   event stores the decision just made. Immediate Undo uses a separate in-memory
- *   snapshot.
+ * @param evidence - The history field `before` usually holds the prior record.
+ *   A `confirmed` event stores the decision just made. Immediate Undo uses a
+ *   separate in-memory snapshot.
  */
 export function archive(
   ledger: Ledger,
   record: string,
   action: string,
-  before: unknown,
+  evidence: unknown,
 ) {
   ledger.history.push({
     revision: ledger.revision,
     record,
     action,
     at: new Date().toISOString(),
-    before: JSON.stringify(before),
+    before: JSON.stringify(evidence),
   });
 }

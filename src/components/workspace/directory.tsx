@@ -79,7 +79,7 @@ export function Directory({
               tab === "projects" ? "Search projects…" : "Search clients…",
             )}
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(event) => setSearch(event.target.value)}
           />
         </div>
         {tab === "projects" && (
@@ -104,10 +104,10 @@ export function Directory({
           <input
             type="checkbox"
             checked={archived}
-            onChange={(e) => {
-              if (!e.target.checked && selectedClient?.archived)
+            onChange={(event) => {
+              if (!event.target.checked && selectedClient?.archived)
                 setClientFilter("");
-              setArchived(e.target.checked);
+              setArchived(event.target.checked);
             }}
           />
           {t("Show archived")}

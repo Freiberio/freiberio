@@ -96,23 +96,30 @@ function reportGroups(year: number, period: string, hasWorksheet: boolean) {
    */
   function include(entries: Field[], source: TaxSource) {
     if (!hasWorksheet) return;
-    for (const e of entries) {
+    for (const entry of entries) {
       // The calculator has already assigned EÜR rent to its recognition
       // year, which may differ from the actual bank date on the contribution.
-      if (e.form !== "EÜR" && !inVatPeriod(e.date, e.form === "UStVA" ? period : "", year))
+      if (
+        entry.form !== "EÜR" &&
+        !inVatPeriod(entry.date, entry.form === "UStVA" ? period : "", year)
+      )
         continue;
       // Field numbers are local to each form. A single bank row can also
       // contribute several times, for example once per invoice line.
-      const k = e.form + e.field;
-      const field = fields.get(k) ?? { ...e, amount: 0, contributions: [] };
-      field.amount += e.amount;
+      const fieldKey = entry.form + entry.field;
+      const field = fields.get(fieldKey) ?? {
+        ...entry,
+        amount: 0,
+        contributions: [],
+      };
+      field.amount += entry.amount;
       field.contributions.push({
         ...source,
-        date: e.date,
-        amount: e.amount,
-        difference: e.difference,
+        date: entry.date,
+        amount: entry.amount,
+        difference: entry.difference,
       });
-      fields.set(k, field);
+      fields.set(fieldKey, field);
     }
   }
 
@@ -144,80 +151,97 @@ export function summary(
   const { fields, pending, review, include } = reportGroups(year, period, !!worksheet);
   const rentYears = new Set<number>();
 
-  const b = data.ledger;
-  const index = indexLedger(b);
+  const ledger = data.ledger;
+  const index = indexLedger(ledger);
   const fees = conversionFees(data);
   const statementFor = feeStatementIndex(data);
-  for (const e of b.expenses) {
-    const d = index.draft(e);
-    const p = expensePreview(d, fees.get(e.id), statementFor(d));
-    for (const year of p.rentYears) rentYears.add(year);
+  for (const expense of ledger.expenses) {
+    const expenseDraft = index.draft(expense);
+    const preview = expensePreview(
+      expenseDraft,
+      fees.get(expense.id),
+      statementFor(expenseDraft),
+    );
+    for (const year of preview.rentYears) rentYears.add(year);
     const source = {
       kind: "expense",
-      id: e.id,
-      label: [e.supplier, e.reference].filter(Boolean).join(" · "),
+      id: expense.id,
+      label: [expense.supplier, expense.reference].filter(Boolean).join(" · "),
     } as const;
-    if (currentConfirmation(d) && !p.reasons.length) include(p.entries, source);
+    if (currentConfirmation(expenseDraft) && !preview.reasons.length)
+      include(preview.entries, source);
     else
       review(
         source,
-        p.reasons.length
-          ? p.reasons
+        preview.reasons.length
+          ? preview.reasons
           : [
-              e.confirmed
+              expense.confirmed
                 ? "Calculation rules changed. Review and confirm again."
                 : "Awaiting confirmation",
             ],
-        e.date,
+        expense.date,
         [
-          ...p.vatDates,
-          ...d.payments.map((p) => p.date),
-          ...d.assets.map((a) => a.date),
-          ...p.rentYears.map(String),
+          ...preview.vatDates,
+          ...expenseDraft.payments.map((payment) => payment.date),
+          ...expenseDraft.assets.map((asset) => asset.date),
+          ...preview.rentYears.map(String),
         ],
       );
   }
 
-  const rows = new Map(data.rows.map((r) => [r.id, r]));
-  const used = bankBalances(b);
+  const rows = new Map(data.rows.map((row) => [row.id, row]));
+  const used = bankBalances(ledger);
   // A split row can appear here for its unallocated remainder and in
   // pending for a saved share. Counting either list alone loses work.
   const toClassify = data.rows.filter(
     (row) => (used.get(row.id) ?? 0) < Math.abs(row.amountMinor),
   );
-  for (const c of b.classifications) {
-    const row = rows.get(c.bankId)!;
-    const p = directPreview(c, row, c.status);
+  for (const classification of ledger.classifications) {
+    const row = rows.get(classification.bankId)!;
+    const preview = directPreview(classification, row, classification.status);
     const source = {
       kind: "bank",
       id: row.id,
       label: row.description,
     } as const;
-    if (p.reason || !c.confirmed || !reviewMatches(c, row.date))
+    if (
+      preview.reason ||
+      !classification.confirmed ||
+      !reviewMatches(classification, row.date)
+    )
       review(
         source,
         [
-          p.reason ?? (c.confirmed
+          preview.reason ?? (classification.confirmed
             ? "Calculation rules changed. Review and confirm again."
             : "Awaiting confirmation"),
         ],
         row.date,
-        [c.vatDate],
+        [classification.vatDate],
       );
-    else include(p.entries, source);
+    else include(preview.entries, source);
   }
 
-  const balances = invoiceBalances(b);
-  const invoices = new Map(data.invoices.map((i) => [i.id, i]));
-  const conversions = new Map(b.conversions.map((c) => [c.paymentId, c]));
-  const payments = new Map(b.payments.map((p) => [p.id, p]));
+  const balances = invoiceBalances(ledger);
+  const invoices = new Map(
+    data.invoices.map((invoice) => [invoice.id, invoice]),
+  );
+  const conversions = new Map(
+    ledger.conversions.map((conversion) => [conversion.paymentId, conversion]),
+  );
+  const payments = new Map(
+    ledger.payments.map((payment) => [payment.id, payment]),
+  );
   // validateLedger guarantees one conversion and one statement link per
   // sale payment. Iterate allocations because a single credit can settle
   // several invoices with different tax treatments.
-  for (const a of b.allocations.filter((a) => a.kind === "invoice")) {
-    const invoice = invoices.get(a.target)!;
-    const conversion = conversions.get(a.paymentId)!;
-    const payment = payments.get(a.paymentId)!;
+  for (const allocation of ledger.allocations.filter(
+    (candidate) => candidate.kind === "invoice",
+  )) {
+    const invoice = invoices.get(allocation.target)!;
+    const conversion = conversions.get(allocation.paymentId)!;
+    const payment = payments.get(allocation.paymentId)!;
     const id = index.links.get(payment.id)![0].bankId;
     const source = {
       kind: "bank",
@@ -253,7 +277,7 @@ export function summary(
   }
 
   return {
-    fields: [...fields.values()].sort((a, b) => a.line - b.line),
+    fields: [...fields.values()].sort((a, ledger) => a.line - ledger.line),
     toClassify,
     pending: [...pending.values()],
     rentYears: [...rentYears],

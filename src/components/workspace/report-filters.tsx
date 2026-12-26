@@ -114,8 +114,8 @@ export function ReportFilters({
                 " " +
                 new Date(filters.to + "T12:00").toLocaleDateString(dateLocale),
             filters.q,
-            clients.find((c) => c.id === filters.client)?.name,
-            projects.find((p) => p.id === filters.project)?.name,
+            clients.find((client) => client.id === filters.client)?.name,
+            projects.find((project) => project.id === filters.project)?.name,
             filters.status && t(statusLabels[filters.status as Status]),
           ]
             .filter(Boolean)
@@ -129,7 +129,7 @@ export function ReportFilters({
               <input
                 placeholder={t("Search descriptions")}
                 value={filters.q}
-                onChange={(e) => updateFilter("q", e.target.value)}
+                onChange={(event) => updateFilter("q", event.target.value)}
               />
             </div>
           </label>
@@ -142,9 +142,9 @@ export function ReportFilters({
               onChange={(value) => updateFilter("client", value)}
               options={[
                 { value: "", label: t("All clients") },
-                ...clients.map((c) => ({
-                  value: c.id,
-                  label: c.name,
+                ...clients.map((client) => ({
+                  value: client.id,
+                  label: client.name,
                 })),
               ]}
             />
@@ -160,9 +160,13 @@ export function ReportFilters({
                 { value: "", label: t("All projects") },
                 ...projects
                   .filter(
-                    (p) => !filters.client || p.clientId === filters.client,
+                    (project) =>
+                      !filters.client || project.clientId === filters.client,
                   )
-                  .map((p) => ({ value: p.id, label: p.name })),
+                  .map((project) => ({
+                    value: project.id,
+                    label: project.name,
+                  })),
               ]}
             />
           </label>
@@ -191,7 +195,7 @@ export function ReportFilters({
             <input
               type="date"
               value={filters.from}
-              onChange={(e) => updateFilter("from", e.target.value)}
+              onChange={(event) => updateFilter("from", event.target.value)}
             />
           </label>
           <label>
@@ -199,7 +203,7 @@ export function ReportFilters({
             <input
               type="date"
               value={filters.to}
-              onChange={(e) => updateFilter("to", e.target.value)}
+              onChange={(event) => updateFilter("to", event.target.value)}
             />
           </label>
           <button

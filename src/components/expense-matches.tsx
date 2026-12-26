@@ -7,7 +7,7 @@
 
 import { type BillShare } from "@/lib/bill-pairs";
 import { useState, useMemo } from "react";
-import { matchReasons, evidence, type Draft } from "@/lib/ledger";
+import { matchReasons, evidence, type ExpenseDraft } from "@/lib/ledger";
 import { type BankTransaction } from "@/lib/bank";
 import { useLanguage } from "./language-provider";
 import { rankExpenseMatches } from "@/lib/expense-links";
@@ -24,9 +24,9 @@ export function ExpenseMatches({
   suggestedPair,
   compact = false,
 }: {
-  existing: Draft[];
+  existing: ExpenseDraft[];
   row: BankTransaction;
-  propose: (draft: Draft, paymentId?: string) => void;
+  propose: (draft: ExpenseDraft, paymentId?: string) => void;
   suggestedPair?: BillShare[];
   compact?: boolean;
 }) {
@@ -39,17 +39,24 @@ export function ExpenseMatches({
   if (compact && !ranked.length) return null;
   const candidates = !search
     ? ranked
-    : ranked.filter(({ d: { expense: e } }) =>
-        [e.reference, e.supplier, e.date, formatRate(e.total, e.currency)]
+    : ranked.filter(({ d: { expense } }) =>
+        [
+          expense.reference,
+          expense.supplier,
+          expense.date,
+          formatRate(expense.total, expense.currency),
+        ]
           .join(" ")
           .toLowerCase()
           .includes(search.toLowerCase()),
       );
-  const tied = candidates.filter((c) => c.score === candidates[0].score);
+  const tied = candidates.filter(
+    (candidate) => candidate.score === candidates[0].score,
+  );
   const explainedByPair =
     tied.length === 2 &&
     suggestedPair?.every((share) =>
-      tied.some((c) => c.d.expense.id === share.expenseId),
+      tied.some((candidate) => candidate.d.expense.id === share.expenseId),
     );
   const picker = (
     <>
@@ -75,22 +82,23 @@ export function ExpenseMatches({
       )}
       <div className="finance-picker">
         {!candidates.length && t("No matches found")}
-        {candidates.slice(0, 50).map(({ d, state, open }) => {
-          const e = d.expense;
-          const reasons = matchReasons(e, d.payments, row);
+        {candidates.slice(0, 50).map(({ d: expenseDraft, state, open }) => {
+          const expense = expenseDraft.expense;
+          const reasons = matchReasons(expense, expenseDraft.payments, row);
           return (
-            <div key={e.id} className="finance-info">
+            <div key={expense.id} className="finance-info">
               <strong>
-                {e.supplier} · {e.reference || t("No document reference")} ·{" "}
-                {formatDay(e.date)}
+                {expense.supplier} · {expense.reference || t("No document reference")} ·{" "}
+                {formatDay(expense.date)}
               </strong>
               <span>
-                {t("Original amount")} {formatRate(e.total, e.currency)} ·{" "}
+                {t("Original amount")}{" "}
+                {formatRate(expense.total, expense.currency)} ·{" "}
                 {t("Outstanding expense balance")}{" "}
-                {formatRate(state.remaining, e.currency)}
+                {formatRate(state.remaining, expense.currency)}
               </span>
               <span>
-                {t(state.status)} · {t(evidence(e))}
+                {t(state.status)} · {t(evidence(expense))}
               </span>
               {reasons.length > 0 && (
                 <small>{reasons.map(([label]) => t(label)).join(" · ")}</small>
@@ -109,25 +117,32 @@ export function ExpenseMatches({
                       )}
                     </strong>
                   )}
-                  {open.map((p, k) => (
+                  {open.map((payment, k) => (
                     <button
                       type="button"
                       className="button secondary"
-                      key={p.id}
-                      onClick={() => propose(d, p.id)}
+                      key={payment.id}
+                      onClick={() => propose(expenseDraft, payment.id)}
                     >
                       {t("Link to recorded payment")} {k + 1} ·{" "}
-                      {formatDay(p.date)} ·{" "}
+                      {formatDay(payment.date)} ·{" "}
                       {formatRate(
-                        p.amount - p.links.reduce((s, l) => s + l.amount, 0),
-                        p.currency,
+                        payment.amount -
+                          payment.links.reduce(
+                            (sum, link) => sum + link.amount,
+                            0,
+                          ),
+                        payment.currency,
                       )}
                     </button>
                   ))}
                 </>
               ) : null}
               {state.remaining > 0 && (
-                <button className="button secondary" onClick={() => propose(d)}>
+                <button
+                  className="button secondary"
+                  onClick={() => propose(expenseDraft)}
+                >
                   {t("Create payment from transaction")}
                 </button>
               )}

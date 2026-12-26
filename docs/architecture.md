@@ -151,7 +151,7 @@ A newer snapshot does not necessarily update an open form. A [two-tab client edi
 
 ### Expense editor
 
-**26 December 2026.** [ExpenseEditor](../src/components/expenses/expense-editor.tsx) owns one draft across Bank, Expenses and tax review. A user can edit a line, hide VAT fields, cancel deletion and return to the same draft. Keeping separate copies in each section would make it harder to submit a consistent bill. The form keeps the gross or net display choice by item ID. Switching views does not round and rewrite the entered amount.
+**26 December 2026.** [ExpenseEditor](../src/components/expenses/expense-editor.tsx) owns one [ExpenseDraft](../src/lib/ledger.ts) across Bank, Expenses and tax review. A user can edit a line, hide VAT fields, cancel deletion and return to the same draft. Keeping separate copies in each section would make it harder to submit a consistent bill. The form keeps the gross or net display choice by item ID. Switching views does not round and rewrite the entered amount.
 
 - [Details](../src/components/expenses/expense-details.tsx) covers the supplier, date, notes and advanced settings. [Items](../src/components/expenses/expense-items.tsx) pairs each line with its preview by position and its [asset](../src/components/expenses/expense-assets.tsx) by ID.
 - [VAT controls](../src/components/expenses/expense-vat.tsx) use the whole bill to decide whether to show shared dates. The [evidence queue](../src/components/expenses/expense-evidence.tsx) stays mounted in the parent and passes files separately on save.

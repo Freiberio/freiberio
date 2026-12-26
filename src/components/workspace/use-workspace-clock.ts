@@ -47,8 +47,8 @@ export function useWorkspaceClock(
 
   useEffect(() => {
     setNow(Date.now());
-    const i = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(i);
+    const intervalId = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(intervalId);
   }, []);
 
   const runningSeconds =

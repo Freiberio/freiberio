@@ -15,7 +15,7 @@ import {
   exemptFee,
   receiptOptional,
   taxFacts,
-  type Draft,
+  type ExpenseDraft,
   type Finance,
   type expenseAllocations,
 } from "./ledger";
@@ -27,10 +27,10 @@ type Allocations = ReturnType<typeof expenseAllocations>;
 /** Evaluate proposed links including their bank-side currency and signed amount. */
 export function expenseLinks(
   data: Finance,
-  d: Draft,
+  expenseDraft: ExpenseDraft,
   allocations: Allocations,
 ) {
-  const e = d.expense;
+  const expense = expenseDraft.expense;
   const linkedRows = Array.from(allocations.allocated.keys(), (id) =>
     allocations.rows.get(id),
   );
@@ -39,17 +39,17 @@ export function expenseLinks(
     linkedRows.every(
       (row) =>
         row &&
-        row.currencyCode === e.currency &&
-        (!row.original || row.original.currency === e.currency),
+        row.currencyCode === expense.currency &&
+        (!row.original || row.original.currency === expense.currency),
     );
   const simpleBankRent =
-    e.items.every(
+    expense.items.every(
       (item) => item.category === "homeRent" && item.deduction === 10000,
     ) &&
-    e.currency === "EUR" &&
-    e.status === data.status &&
-    (e.status === "REGULAR" || e.status === "SMALL_BUSINESS") &&
-    !e.valuations.length &&
+    expense.currency === "EUR" &&
+    expense.status === data.status &&
+    (expense.status === "REGULAR" || expense.status === "SMALL_BUSINESS") &&
+    !expense.valuations.length &&
     allocations.allocated.size > 0 &&
     Array.from(allocations.allocated.keys()).every((id) => {
       const row = allocations.rows.get(id);
@@ -63,32 +63,34 @@ export function expenseLinks(
 
 /** Sum the displayed first-year deductions. Later years stay in the asset schedule. */
 function expenseBreakdown(
-  d: Draft,
+  expenseDraft: ExpenseDraft,
   preview: ReturnType<typeof expensePreview>,
 ) {
-  const e = d.expense;
-  const breakdown = preview.items.map((v, k) => {
-    const asset = d.assets.find((a) => a.itemId === e.items[k].id);
+  const expense = expenseDraft.expense;
+  const breakdown = preview.items.map((amounts, index) => {
+    const asset = expenseDraft.assets.find(
+      (candidate) => candidate.itemId === expense.items[index].id,
+    );
     const depreciation = asset
-      ? (assetSchedule(asset, v.deductible)[0]?.amount ?? 0)
+      ? (assetSchedule(asset, amounts.deductible)[0]?.amount ?? 0)
       : 0;
     return {
-      business: v.business,
-      private: v.private,
-      input: v.input,
-      disallowed: v.disallowed,
+      business: amounts.business,
+      private: amounts.private,
+      input: amounts.input,
+      disallowed: amounts.disallowed,
       depreciation,
-      income: asset ? depreciation : v.deductible,
+      income: asset ? depreciation : amounts.deductible,
     };
   });
   const totals = breakdown.reduce(
-    (x, v) => ({
-      business: x.business + v.business,
-      private: x.private + v.private,
-      input: x.input + v.input,
-      disallowed: x.disallowed + v.disallowed,
-      depreciation: x.depreciation + v.depreciation,
-      income: x.income + v.income,
+    (totalsSoFar, line) => ({
+      business: totalsSoFar.business + line.business,
+      private: totalsSoFar.private + line.private,
+      input: totalsSoFar.input + line.input,
+      disallowed: totalsSoFar.disallowed + line.disallowed,
+      depreciation: totalsSoFar.depreciation + line.depreciation,
+      income: totalsSoFar.income + line.income,
     }),
     {
       business: 0,
@@ -108,69 +110,75 @@ function expenseBreakdown(
  */
 export function expenseReview(
   data: Finance,
-  d: Draft,
+  expenseDraft: ExpenseDraft,
   {
     saved,
     feeValue,
     statement,
     pendingFiles,
   }: {
-    saved?: Draft;
+    saved?: ExpenseDraft;
     feeValue?: number;
     statement?: BankTransaction;
     pendingFiles: boolean;
   },
 ) {
-  const e = d.expense;
+  const expense = expenseDraft.expense;
   const statementChoice =
-    exemptFee(e) &&
+    exemptFee(expense) &&
     !statement &&
-    !e.external &&
-    !e.documents.length &&
+    !expense.external &&
+    !expense.documents.length &&
     !pendingFiles;
-  const optional = receiptOptional(e, statement) || statementChoice;
+  const optional = receiptOptional(expense, statement) || statementChoice;
   const domestic =
-    e.currency === "EUR" &&
-    e.items.every((i) =>
+    expense.currency === "EUR" &&
+    expense.items.every((item) =>
       ["standard", "reduced", "pending", "exempt", "small", "private"].includes(
-        i.vat,
+        item.vat,
       ),
     );
   const suggested =
     domestic &&
-    e.items.some((i) => i.vat === "standard" || i.vat === "reduced");
+    expense.items.some(
+      (item) => item.vat === "standard" || item.vat === "reduced",
+    );
 
   // A queued file can satisfy the preview before it has a document ID.
   // Keep the marker out of the draft. The vault assigns real IDs after
   // checking the originals and revalidates the expense on save.
   const preview = expensePreview(
     {
-      ...d,
+      ...expenseDraft,
       expense: {
-        ...e,
-        documents: pendingFiles ? [...e.documents, "pending"] : e.documents,
+        ...expense,
+        documents: pendingFiles
+          ? [...expense.documents, "pending"]
+          : expense.documents,
       },
     },
     feeValue,
     statement,
   );
   const needsDates = preview.vatDates.length > 0;
-  const suggestedDay = needsDates ? suggestedExpenseVatDate(e) : null;
+  const suggestedDay = needsDates ? suggestedExpenseVatDate(expense) : null;
   const frequency = taxSettingsOn(
     data,
-    e.vatDate || suggestedDay || e.date,
+    expense.vatDate || suggestedDay || expense.date,
   ).vatFrequency;
 
   const confirmed = !!saved && currentConfirmation(saved);
   const stillConfirmed =
-    confirmed && !preview.reasons.length && taxFacts(d) === taxFacts(saved);
+    confirmed &&
+    !preview.reasons.length &&
+    taxFacts(expenseDraft) === taxFacts(saved);
   const needsReview = !stillConfirmed && confirmed;
   const attention =
     preview.reasons.includes(
       "Check the document, supply date, receipt date and VAT period.",
     ) || preview.reasons.includes("Check the VAT reporting period.");
   return {
-    ...expenseBreakdown(d, preview),
+    ...expenseBreakdown(expenseDraft, preview),
     statementChoice,
     optional,
     domestic,
@@ -194,7 +202,7 @@ export type ExpenseReviewResult = ReturnType<typeof expenseReview>;
  * without writing also requires the opening draft to match the stored one.
  */
 export function expenseChanges(
-  d: Draft,
+  expenseDraft: ExpenseDraft,
   {
     startingDraft,
     initial,
@@ -202,16 +210,16 @@ export function expenseChanges(
     pendingFiles,
     checking,
   }: {
-    startingDraft: Draft;
-    initial: Draft;
-    saved?: Draft;
+    startingDraft: ExpenseDraft;
+    initial: ExpenseDraft;
+    saved?: ExpenseDraft;
     pendingFiles: boolean;
     checking: boolean;
   },
 ) {
   const dirty =
-    (d !== startingDraft &&
-      JSON.stringify(d) !== JSON.stringify(startingDraft)) ||
+    (expenseDraft !== startingDraft &&
+      JSON.stringify(expenseDraft) !== JSON.stringify(startingDraft)) ||
     pendingFiles ||
     checking;
   const unchanged =
@@ -225,7 +233,7 @@ export function expenseChanges(
  * preview's temporary document marker.
  */
 export function expenseCommand(
-  draft: Draft,
+  draft: ExpenseDraft,
   revision: number,
   bankId: string | undefined,
   { preview, stillConfirmed }: ExpenseReviewResult,

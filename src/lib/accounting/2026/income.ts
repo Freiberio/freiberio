@@ -34,40 +34,50 @@ import { rules2026 as rules } from "./rules";
  * reason. A transfer can reconcile a statement row without posting income or cost.
  */
 export function directPreview(
-  c: Pick<
+  classification: Pick<
     Classification,
     "kind" | "amount" | "reference" | "vatDate" | "vatMinor"
   >,
-  r: Pick<BankTransaction, "date" | "currencyCode" | "amountMinor">,
+  row: Pick<BankTransaction, "date" | "currencyCode" | "amountMinor">,
   status: Expense["status"],
 ) {
   const { euer, vat, entries } = collector();
-  if (!supported(r.date) || (c.vatDate && !supported(c.vatDate)))
+  if (
+    !supported(row.date) ||
+    (classification.vatDate && !supported(classification.vatDate))
+  )
     return hold(unknownYear);
-  if (c.kind === "transfer") return { entries, reason: null };
-  if (r.currencyCode !== "EUR") return hold(unsupportedCurrency);
-  if (c.kind === "personal" || c.kind === "personalTax")
-    euer(r.amountMinor > 0 ? 108 : 107, c.amount, r.date);
-  else if (c.kind === "tax") {
-    if (nearBoundary(r.date)) return hold(yearEndReview);
-    if (!c.reference)
+  if (classification.kind === "transfer") return { entries, reason: null };
+  if (row.currencyCode !== "EUR") return hold(unsupportedCurrency);
+  if (
+    classification.kind === "personal" ||
+    classification.kind === "personalTax"
+  )
+    euer(row.amountMinor > 0 ? 108 : 107, classification.amount, row.date);
+  else if (classification.kind === "tax") {
+    if (nearBoundary(row.date)) return hold(yearEndReview);
+    if (!classification.reference)
       return hold(
         "Enter the supporting document reference for this transaction.",
       );
-    euer(r.amountMinor < 0 ? 59 : 18, c.amount, r.date);
-  } else if (c.kind === "small") {
-    if (r.amountMinor < 0 || status !== "SMALL_BUSINESS" || c.vatMinor)
+    euer(row.amountMinor < 0 ? 59 : 18, classification.amount, row.date);
+  } else if (classification.kind === "small") {
+    if (
+      row.amountMinor < 0 ||
+      status !== "SMALL_BUSINESS" ||
+      classification.vatMinor
+    )
       return hold(checkTreatment);
-    if (nearBoundary(r.date)) return hold(yearEndReview);
-    if (!c.reference.trim())
+    if (nearBoundary(row.date)) return hold(yearEndReview);
+    if (!classification.reference.trim())
       return hold(
         "Enter the supporting document reference for this transaction.",
       );
-    euer(12, c.amount, r.date);
+    euer(12, classification.amount, row.date);
   } else if (
-    c.kind === "other" ||
-    c.kind === "refund" ||
-    r.amountMinor < 0 ||
+    classification.kind === "other" ||
+    classification.kind === "refund" ||
+    row.amountMinor < 0 ||
     status !== "REGULAR"
   )
     return hold(checkTreatment);
@@ -75,27 +85,37 @@ export function directPreview(
     // The 2026 EUR path accepts a manually chosen period within the year.
     // It does not check the month against service or payment as the GBP
     // path does. See docs/codebase-review.md#financial-decisions.
-    if (!c.reference || !c.vatDate)
+    if (!classification.reference || !classification.vatDate)
       return hold("Check the document and VAT reporting period.");
-    if (nearBoundary(r.date)) return hold(yearEndReview);
-    if (c.kind === "standard" || c.kind === "reduced") {
-      const rate = rules[c.kind];
+    if (nearBoundary(row.date)) return hold(yearEndReview);
+    if (
+      classification.kind === "standard" ||
+      classification.kind === "reduced"
+    ) {
+      const rate = rules[classification.kind];
       // The 2026 preview accepts a one-cent difference from VAT calculated on the
       // full gross amount. Treat this tolerance as an application rule pending
       // independent review.
       if (
-        !c.vatMinor ||
-        c.vatMinor >= c.amount ||
-        Math.abs(ratio(c.amount, rate, 10000 + rate) - c.vatMinor) > 1
+        !classification.vatMinor ||
+        classification.vatMinor >= classification.amount ||
+        Math.abs(
+          ratio(classification.amount, rate, 10000 + rate) -
+            classification.vatMinor,
+        ) > 1
       )
         return hold("Check the VAT amount and category.");
-      euer(15, c.amount - c.vatMinor, r.date);
-      euer(collectedVatLine, c.vatMinor, r.date);
-      vat(c.kind, c.amount - c.vatMinor, c.vatDate);
+      euer(15, classification.amount - classification.vatMinor, row.date);
+      euer(collectedVatLine, classification.vatMinor, row.date);
+      vat(
+        classification.kind,
+        classification.amount - classification.vatMinor,
+        classification.vatDate,
+      );
     } else {
-      if (c.vatMinor) return hold(checkTreatment);
-      euer(16, c.amount, r.date);
-      vat(c.kind, c.amount, c.vatDate);
+      if (classification.vatMinor) return hold(checkTreatment);
+      euer(16, classification.amount, row.date);
+      vat(classification.kind, classification.amount, classification.vatDate);
     }
   }
   return { entries, reason: null };
@@ -118,7 +138,7 @@ function invoiceTreatment(line: SalesInvoice["lines"][number], country: string) 
 /**
  * Matching proves payment, while posting needs a separately reviewed tax date. Use
  * the original invoice lines, never the post-fee bank credit.
- * @param before - Cumulative minor units allocated to this invoice before this
+ * @param amountPreviouslyPaid - Minor units allocated to this invoice before the current
  *   payment. The order determines which share receives a rounding cent.
  */
 export function invoicePreview(
@@ -126,7 +146,7 @@ export function invoicePreview(
   payment: Payment,
   conversion: Conversion,
   bankCurrency: BankTransaction["currencyCode"],
-  before = 0,
+  amountPreviouslyPaid = 0,
 ) {
   const entries: Field[] = [];
   if (
@@ -148,27 +168,31 @@ export function invoicePreview(
     return hold("Check advance payments separately.");
   if (
     invoice.currency !== payment.currency ||
-    before < 0 ||
+    amountPreviouslyPaid < 0 ||
     payment.amount <= 0 ||
-    before + payment.amount > invoice.total ||
+    amountPreviouslyPaid + payment.amount > invoice.total ||
     (payment.currency !== "EUR" && payment.amount !== invoice.total) ||
     !invoice.lines.length ||
-    invoice.lines.reduce((a, l) => a + l.net + l.vat, 0) !== invoice.total
+    invoice.lines.reduce((sum, line) => sum + line.net + line.vat, 0) !==
+      invoice.total
   )
     return hold(checkTreatment);
 
   // Difference of cumulative shares conserves every line and VAT cent.
-  const weights = invoice.lines.map((l) => ({ gross: l.net + l.vat }));
-  const start = distribute(weights, before),
-    end = distribute(weights, before + payment.amount);
-  for (const [k, line] of invoice.lines.entries()) {
+  const weights = invoice.lines.map((line) => ({ gross: line.net + line.vat }));
+  const sharesBefore = distribute(weights, amountPreviouslyPaid),
+    sharesAfter = distribute(weights, amountPreviouslyPaid + payment.amount);
+  for (const [index, line] of invoice.lines.entries()) {
     const kind = invoiceTreatment(line, invoice.country);
     if (payment.currency === "GBP") {
       if (
         !kind ||
         kind === "small" ||
         invoice.lines.some(
-          (l) => l.reason !== line.reason || l.rate !== line.rate || l.net <= 0,
+          (otherLine) =>
+            otherLine.reason !== line.reason ||
+            otherLine.rate !== line.rate ||
+            otherLine.net <= 0,
         )
       )
         return hold(unsupportedSale);
@@ -193,13 +217,13 @@ export function invoicePreview(
     );
     if (preview.reason) return hold(preview.reason);
 
-    const gross = end[k] - start[k];
+    const gross = sharesAfter[index] - sharesBefore[index];
     if (!gross) continue;
     // Apportion the issued VAT itself. Recomputing VAT on each small
     // receipt can make the settled invoice differ from its frozen total.
     const tax =
-      ratio(end[k], line.vat, weights[k].gross) -
-      ratio(start[k], line.vat, weights[k].gross);
+      ratio(sharesAfter[index], line.vat, weights[index].gross) -
+      ratio(sharesBefore[index], line.vat, weights[index].gross);
     // directPreview validates the original line. Only the receipt share is posted.
     for (const entry of preview.entries)
       entries.push({

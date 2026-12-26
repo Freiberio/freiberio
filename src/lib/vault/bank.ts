@@ -63,64 +63,69 @@ const inverses = new WeakMap<
  *   The original snapshot remains unchanged.
  */
 export function bankWrite(snapshot: WorkspaceBackup, input: unknown) {
-  const req = bankCommandSchema.parse(input);
-  const before = snapshot.ledger ?? emptyLedger();
+  const command = bankCommandSchema.parse(input);
+  const previousLedger = snapshot.ledger ?? emptyLedger();
   const data = structuredClone(snapshot);
-  if (req.action === "undo") {
-    const inverse = inverses.get(before);
+  if (command.action === "undo") {
+    const inverse = inverses.get(previousLedger);
     if (
       !inverse ||
-      req.revision !== before.revision ||
-      inverse.token !== req.token
+      command.revision !== previousLedger.revision ||
+      inverse.token !== command.token
     )
       invalid(undoConflict, 409);
-    const b = data.ledger!;
+    const restoredLedger = data.ledger!;
     // Keep uploaded originals and the append-only audit history.
-    Object.assign(b, inverse.prior);
-    b.revision++;
-    archive(b, req.token, "undo", {
+    Object.assign(restoredLedger, inverse.prior);
+    restoredLedger.revision++;
+    archive(restoredLedger, command.token, "undo", {
       action: inverse.action,
-      revision: req.revision,
+      revision: command.revision,
     });
     return {
       backup: parseWorkspaceBackup(data),
-      result: { ok: true, undone: true, revision: b.revision },
+      result: { ok: true, undone: true, revision: restoredLedger.revision },
     };
   }
-  const result = applyChange(data, req);
+  const result = applyChange(data, command);
   const backup = parseWorkspaceBackup(data);
-  const b = backup.ledger!;
-  result.revision = b.revision;
+  const validatedLedger = backup.ledger!;
+  result.revision = validatedLedger.revision;
   // These commands return no immediate Undo token. A batch has a separate reversal
   // path based on saved row IDs that survives a reload.
   if (
-    req.action === "import" ||
-    req.action === "undoImport" ||
-    req.action === "profile" ||
-    req.action === "deleteProfile" ||
-    req.action === "remove" ||
-    req.action === "confirm"
+    command.action === "import" ||
+    command.action === "undoImport" ||
+    command.action === "profile" ||
+    command.action === "deleteProfile" ||
+    command.action === "remove" ||
+    command.action === "confirm"
   )
     return { backup, result };
-  const { history, documents, revision, ...prior } = before;
+  const { history, documents, revision, ...prior } = previousLedger;
   if (
-    req.action === "expense" &&
-    !before.expenses.some((e) => e.id === req.expense.id)
+    command.action === "expense" &&
+    !previousLedger.expenses.some(
+      (expense) => expense.id === command.expense.id,
+    )
   ) {
     // Undoing a new bank allocation must not delete the bill or its evidence.
-    if (!req.payments.some((p) => p.links.length)) return { backup, result };
-    const expense = b.expenses.find((e) => e.id === req.expense.id)!;
+    if (!command.payments.some((payment) => payment.links.length))
+      return { backup, result };
+    const expense = validatedLedger.expenses.find(
+      (candidate) => candidate.id === command.expense.id,
+    )!;
     prior.expenses = [
       ...prior.expenses,
       { ...expense, confirmed: false, rule: null },
     ];
-    prior.assets = b.assets;
+    prior.assets = validatedLedger.assets;
     result.notice =
       "Expense created. Undo keeps the bill and removes its payments.";
   }
   const token = uuid();
-  inverses.set(b, { token, action: req.action, prior });
-  result.undo = { action: "undo", token, revision: b.revision };
+  inverses.set(validatedLedger, { token, action: command.action, prior });
+  result.undo = { action: "undo", token, revision: validatedLedger.revision };
   return { backup, result };
 }
 
@@ -131,51 +136,51 @@ export function bankWrite(snapshot: WorkspaceBackup, input: unknown) {
  */
 function applyChange(
   data: WorkspaceBackup,
-  req: Exclude<BankCommand, { action: "undo" }>,
+  command: Exclude<BankCommand, { action: "undo" }>,
 ): BankSaveResult {
-  beginBankChange(data, req.revision);
+  beginBankChange(data, command.revision);
   const { ledger } = data;
   // Release the old personal amount before any handler measures the unused balance.
   // Keep both steps under the same ledger revision.
   if (
-    req.action === "expense" ||
-    req.action === "receipt" ||
-    req.action === "allocate"
+    command.action === "expense" ||
+    command.action === "receipt" ||
+    command.action === "allocate"
   )
-    releasePersonalShare(ledger, req);
+    releasePersonalShare(ledger, command);
 
-  switch (req.action) {
+  switch (command.action) {
     case "import":
-      return importStatement(data, req);
+      return importStatement(data, command);
     case "undoImport":
-      return undoImport(data, req.id);
+      return undoImport(data, command.id);
     case "profile":
-      return saveImportProfile(data, req.accountId, req.profile);
+      return saveImportProfile(data, command.accountId, command.profile);
     case "deleteProfile":
-      return deleteImportProfile(data, req.id);
+      return deleteImportProfile(data, command.id);
     case "remove":
-      return removeTransaction(data, req.id);
+      return removeTransaction(data, command.id);
     case "classify":
-      return classifyTransaction(data, req);
+      return classifyTransaction(data, command);
     case "reopen":
-      return reopenReview(ledger, req);
+      return reopenReview(ledger, command);
     case "confirm":
-      return confirmExpenses(data, req.ids);
+      return confirmExpenses(data, command.ids);
     case "reviewSale":
-      return reviewSale(data, req);
+      return reviewSale(data, command);
     case "expense":
-      return saveExpense(data, req);
+      return saveExpense(data, command);
     case "deleteExpense":
-      return deleteExpense(ledger, req.id);
+      return deleteExpense(ledger, command.id);
     case "unlink":
-      return unlinkExpensePayment(data, req);
+      return unlinkExpensePayment(data, command);
     case "bills":
-      return linkBills(data, req);
+      return linkBills(data, command);
     case "allocate":
-      return allocateInvoicePayments(data, req);
+      return allocateInvoicePayments(data, command);
     case "receipt":
-      return recordInvoiceReceipt(data, req);
+      return recordInvoiceReceipt(data, command);
     case "reverse":
-      return reverseInvoicePayment(ledger, req);
+      return reverseInvoicePayment(ledger, command);
   }
 }

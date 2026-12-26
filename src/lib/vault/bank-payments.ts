@@ -49,11 +49,15 @@ export function addPayment(
  * reviews and history and must collect those details before detaching.
  */
 export function detachPayments(ledger: Ledger, paymentIds: Set<string>) {
-  ledger.payments = ledger.payments.filter((p) => !paymentIds.has(p.id));
-  ledger.allocations = ledger.allocations.filter(
-    (a) => !paymentIds.has(a.paymentId),
+  ledger.payments = ledger.payments.filter(
+    (payment) => !paymentIds.has(payment.id),
   );
-  ledger.matches = ledger.matches.filter((m) => !paymentIds.has(m.paymentId));
+  ledger.allocations = ledger.allocations.filter(
+    (allocation) => !paymentIds.has(allocation.paymentId),
+  );
+  ledger.matches = ledger.matches.filter(
+    (match) => !paymentIds.has(match.paymentId),
+  );
 }
 
 /**

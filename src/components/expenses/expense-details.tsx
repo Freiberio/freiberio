@@ -8,7 +8,7 @@
 import { inputVatApplies, isReverse } from "@/lib/accounting";
 import { vatStatusOptions, type CurrencyCode } from "@/lib/billing";
 import type { ExpenseReviewResult } from "@/lib/expense-review";
-import type { Draft, Expense, Item } from "@/lib/ledger";
+import type { ExpenseDraft, Expense, Item } from "@/lib/ledger";
 import {
   AdvancedPurchase,
   ItemDeductions,
@@ -88,7 +88,7 @@ export function ExpenseSettings({
   edit,
   switchCurrency,
 }: {
-  draft: Draft;
+  draft: ExpenseDraft;
   current: Expense["status"];
   review: ExpenseReviewResult;
   matchingCurrency: boolean;

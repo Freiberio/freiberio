@@ -50,7 +50,12 @@ export function saveImportProfile(
     invalid("This transaction changed. Reopen it and try again.", 409);
 
   const name = change.settings.name.toLowerCase();
-  if (profiles.some((p) => p.id !== change.id && p.name.toLowerCase() === name))
+  if (
+    profiles.some(
+      (profile) =>
+        profile.id !== change.id && profile.name.toLowerCase() === name,
+    )
+  )
     invalid("This profile name is already in use.");
   const profile: ImportProfile = {
     ...change.settings,

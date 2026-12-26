@@ -33,7 +33,7 @@ function Pagination({ count, view }: { count: number; view: WorkspaceView }) {
           className="icon-button"
           aria-label={t("Previous page")}
           disabled={page === 1}
-          onClick={() => changePage((p) => p - 1)}
+          onClick={() => changePage((pageNumber) => pageNumber - 1)}
         >
           <ChevronLeft size={18} />
         </button>
@@ -42,7 +42,7 @@ function Pagination({ count, view }: { count: number; view: WorkspaceView }) {
           className="icon-button"
           aria-label={t("Next page")}
           disabled={page * pageSize >= count}
-          onClick={() => changePage((p) => p + 1)}
+          onClick={() => changePage((pageNumber) => pageNumber + 1)}
         >
           <ChevronRight size={18} />
         </button>
@@ -99,10 +99,12 @@ function TrackerDays({
           <strong>
             {formatDuration(
               list.reduce(
-                (sum, e) =>
+                (sum, entry) =>
                   sum +
-                  (e.durationSeconds ??
-                    (now ? (now - new Date(e.startedAt).getTime()) / 1000 : 0)),
+                  (entry.durationSeconds ??
+                    (now
+                      ? (now - new Date(entry.startedAt).getTime()) / 1000
+                      : 0)),
                 0,
               ),
             )}

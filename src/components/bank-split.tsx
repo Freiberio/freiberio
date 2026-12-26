@@ -11,7 +11,7 @@ import { currentConfirmation } from "@/lib/accounting";
 import { expenseCategories } from "@/lib/expense-categories";
 import {
   indexLedger,
-  type Draft,
+  type ExpenseDraft,
   type Finance,
   type expenseAllocations,
   type Ledger,
@@ -77,24 +77,26 @@ export function BankFacts({ row }: { row: BankTransaction }) {
 
 /** The table and every drawer use the same allocation identities and tax status. */
 export function allocationIndex(
-  b: Ledger,
+  ledger: Ledger,
   t: ReturnType<typeof useLanguage>["t"],
 ) {
-  const index = indexLedger(b);
-  const expenses = new Map(b.expenses.map((e) => [e.id, e]));
+  const index = indexLedger(ledger);
+  const expenses = new Map(
+    ledger.expenses.map((expense) => [expense.id, expense]),
+  );
   const confirmed = new Set(
-    b.expenses
-      .filter((e) => currentConfirmation(index.draft(e)))
-      .map((e) => e.id),
+    ledger.expenses
+      .filter((expense) => currentConfirmation(index.draft(expense)))
+      .map((expense) => expense.id),
   );
   const linksByRow = new Map<string, ExpenseLink[]>();
-  for (const match of b.matches) {
+  for (const match of ledger.matches) {
     const target = index.targets.get(match.paymentId);
     if (target?.kind !== "expense") continue;
     const expense = expenses.get(target.target)!;
     const categories = [
       ...new Set(
-        expense.items.map((i) => t(expenseCategories[i.category].label)),
+        expense.items.map((item) => t(expenseCategories[item.category].label)),
       ),
     ];
     const list = linksByRow.get(match.bankId) ?? [];
@@ -128,14 +130,14 @@ export function SplitSummary({
   links: ExpenseLink[];
   personal?: Classification;
   remaining: number | null;
-  edit?: (e: Expense) => void;
+  edit?: (expense: Expense) => void;
   unlink?: (id: string) => void;
   personalActions?: ReactNode;
   children?: ReactNode;
   active?: string;
 }) {
   const { t, dateLocale, formatCurrency } = useLanguage();
-  const money = (n: number) => formatCurrency(n, row.currencyCode);
+  const money = (amount: number) => formatCurrency(amount, row.currencyCode);
   const day = new Date(row.date).toLocaleDateString(dateLocale, {
     day: "numeric",
     month: "short",
@@ -245,7 +247,7 @@ export function ExpenseSplits({
   confirmed,
 }: {
   data: Finance;
-  draft: Draft;
+  draft: ExpenseDraft;
   allocations: ReturnType<typeof expenseAllocations>;
   confirmed: boolean;
 }) {
@@ -257,23 +259,24 @@ export function ExpenseSplits({
   );
   const categories = [
     ...new Set(
-      expense.items.map((i) => t(expenseCategories[i.category].label)),
+      expense.items.map((item) => t(expenseCategories[item.category].label)),
     ),
   ];
   return Array.from(allocations.allocated.keys()).map((id) => {
     const row = allocations.rows.get(id);
     if (!row) return null;
     const personal = data.ledger.classifications.find(
-      (c) => c.bankId === id && c.kind === "personal",
+      (classification) =>
+        classification.bankId === id && classification.kind === "personal",
     );
     const others = (linksByRow.get(id) ?? []).filter(
-      (l) => l.expense.id !== expense.id,
+      (link) => link.expense.id !== expense.id,
     );
     const remaining = allocations.balance(row);
     if (!others.length && !personal && remaining === 0) return null;
-    const current = draft.payments.flatMap((p) =>
-      p.links
-        .filter((m) => m.bankId === id)
+    const current = draft.payments.flatMap((payment) =>
+      payment.links
+        .filter((match) => match.bankId === id)
         .map((match) => ({ match, expense, categories, confirmed })),
     );
     return (

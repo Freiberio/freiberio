@@ -11,8 +11,8 @@ import { ratio } from "../calculations/rounding";
  * Group self-assessed VAT choices for the form and preview. Membership alone does not
  * establish a supported posting.
  */
-export function isReverse(v: Item["vat"]) {
-  return v === "eu" || v === "outside" || v === "domestic";
+export function isReverse(vat: Item["vat"]) {
+  return vat === "eu" || vat === "outside" || vat === "domestic";
 }
 
 /**
@@ -28,30 +28,30 @@ export function inputVatApplies(item: Item, status: Expense["status"]) {
  * Calculate one line’s gross, business share, recoverable input and cost in minor
  * units. This arithmetic can run on a draft that is still ineligible to post.
  */
-export function impact(i: Item, status: Expense["status"]) {
+export function impact(item: Item, status: Expense["status"]) {
   const rate =
-    i.vat === "standard"
+    item.vat === "standard"
       ? rules.standard
-      : i.vat === "reduced"
+      : item.vat === "reduced"
         ? rules.reduced
-        : i.vat === "foreign"
-          ? i.foreignRate
+        : item.vat === "foreign"
+          ? item.foreignRate
           : 0;
-  const vat = ratio(i.amount, rate, i.inclusive ? 10000 + rate : 10000);
-  const gross = i.inclusive ? i.amount : i.amount + vat;
-  const business = ratio(gross, i.business, 10000);
+  const vat = ratio(item.amount, rate, item.inclusive ? 10000 + rate : 10000);
+  const gross = item.inclusive ? item.amount : item.amount + vat;
+  const business = ratio(gross, item.business, 10000);
   // 2026 preview, §§ 13b and 15 UStG. Reverse charge creates a liability
   // outside the supplier price. Deducting its input VAT from that price
   // would understate the expense. Eligibility is checked in expensePreview.
-  const reverse = isReverse(i.vat) ? ratio(gross, rules.standard, 10000) : 0;
+  const reverse = isReverse(item.vat) ? ratio(gross, rules.standard, 10000) : 0;
   // Both percentages use basis points. Apply them together to avoid
   // rounding away a cent between business use and input entitlement.
   const input =
-    inputVatApplies(i, status)
-      ? ratio(vat + reverse, i.business * i.input, 100000000)
+    inputVatApplies(item, status)
+      ? ratio(vat + reverse, item.business * item.input, 100000000)
       : 0;
   const cost = business - (reverse ? 0 : input);
-  const deductible = ratio(cost, i.deduction, 10000);
+  const deductible = ratio(cost, item.deduction, 10000);
   return {
     gross,
     vat,

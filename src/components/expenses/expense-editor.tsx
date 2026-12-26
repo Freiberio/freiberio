@@ -40,7 +40,7 @@ import {
   feeStatementIndex,
   type Expense,
   type Item,
-  type Draft,
+  type ExpenseDraft,
   type Asset,
   type Finance,
 } from "@/lib/ledger";
@@ -80,7 +80,7 @@ export function ExpenseEditor({
   suggestions,
 }: {
   data: Finance;
-  initial: Draft;
+  initial: ExpenseDraft;
   actions: Actions;
   preferred?: BankTransaction;
   suggestions?: ReactNode;
@@ -108,7 +108,7 @@ export function ExpenseEditor({
 
   const statementFor = useMemo(() => feeStatementIndex(data), [data]);
   const statement = statementFor(draft);
-  const fee = draft.payments.some((p) => p.method === "conversion");
+  const fee = draft.payments.some((payment) => payment.method === "conversion");
   const feeValue = useMemo(
     () => (fee ? conversionFees(data).get(expense.id) : undefined),
     [data, fee, expense.id],
@@ -116,7 +116,9 @@ export function ExpenseEditor({
   // An existing payment can already have a proposed link when the editor
   // opens. Compare with the saved bill for confirmation and no-write Done.
   const saved = useMemo(() => {
-    const stored = ledger.expenses.find((x) => x.id === expense.id);
+    const stored = ledger.expenses.find(
+      (candidate) => candidate.id === expense.id,
+    );
     return stored && draftOf(ledger, stored);
   }, [ledger, expense.id]);
 
@@ -187,7 +189,7 @@ export function ExpenseEditor({
     if (
       (expense.total ||
         draft.payments.length ||
-        expense.items.some((i) => i.amount)) &&
+        expense.items.some((item) => item.amount)) &&
       !window.confirm(
         t(
           "Change currency and reset amounts, rates and payment links in this draft?",
@@ -440,14 +442,14 @@ function ConfirmExpenseDeletion({
   cancel,
 }: {
   data: Finance;
-  saved: Draft;
+  saved: ExpenseDraft;
   actions: Actions;
   cancel: () => void;
 }) {
   const { t, formatDay, formatRate, errorText } = useLanguage();
   const bill = saved.expense;
-  const matches = saved.payments.flatMap((p) => p.links);
-  const rows = new Map(data.rows.map((r) => [r.id, r]));
+  const matches = saved.payments.flatMap((payment) => payment.links);
+  const rows = new Map(data.rows.map((row) => [row.id, row]));
 
   function back() {
     if (!actions.busy) cancel();
@@ -478,12 +480,12 @@ function ConfirmExpenseDeletion({
               {t("These bank amounts will be available to classify again.")}
             </p>
             <ul>
-              {matches.map((m) => {
-                const row = rows.get(m.bankId)!;
+              {matches.map((match) => {
+                const row = rows.get(match.bankId)!;
                 return (
-                  <li key={m.id}>
+                  <li key={match.id}>
                     {formatDay(row.date)} · {row.description} ·{" "}
-                    {formatRate(m.bankAmount, row.currencyCode)}
+                    {formatRate(match.bankAmount, row.currencyCode)}
                   </li>
                 );
               })}

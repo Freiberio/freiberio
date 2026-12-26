@@ -21,7 +21,7 @@ import {
   feeCategory,
   newItem,
   type Asset,
-  type Draft,
+  type ExpenseDraft,
   type Expense,
   type Finance,
   type Item,
@@ -32,16 +32,20 @@ import { taxSettingsOn } from "./profile-history";
  * Suggest an asset method only when the supported year, currency, business use and
  * VAT treatment allow it. Other eligible assets remain for manual review.
  */
-function suggest(item: Item, e: Expense, prev?: Asset): Asset | undefined {
-  const options = assetOptions(item, e);
+function suggest(
+  item: Item,
+  expense: Expense,
+  previousAsset?: Asset,
+): Asset | undefined {
+  const options = assetOptions(item, expense);
   if (!options) return;
-  const standalone = prev?.standalone ?? options.standalone;
+  const standalone = previousAsset?.standalone ?? options.standalone;
   const automatic =
-    supported(e.date) &&
+    supported(expense.date) &&
     item.business === 10000 &&
-    e.currency === "EUR" &&
-    e.status !== "NOT_SET" &&
-    e.status !== "OTHER_EXEMPT" &&
+    expense.currency === "EUR" &&
+    expense.status !== "NOT_SET" &&
+    expense.status !== "OTHER_EXEMPT" &&
     !isReverse(item.vat) &&
     !["pending", "import", "foreign"].includes(item.vat);
   const method = !automatic
@@ -54,10 +58,10 @@ function suggest(item: Item, e: Expense, prev?: Asset): Asset | undefined {
           ? "linear"
           : "review";
   return {
-    id: prev?.id ?? crypto.randomUUID(),
-    date: prev?.date ?? e.date,
+    id: previousAsset?.id ?? crypto.randomUUID(),
+    date: previousAsset?.date ?? expense.date,
     itemId: item.id,
-    name: prev?.name ?? "",
+    name: previousAsset?.name ?? "",
     method,
     years: options.life ?? 1,
     standalone,
@@ -81,10 +85,10 @@ function suggestedAssets(expense: Expense, previous: Asset[]) {
  * method can hide the useful life and its source without discarding either.
  */
 export function updateExpenseAsset(
-  draft: Draft,
+  draft: ExpenseDraft,
   asset: Asset,
   changes: Partial<Asset>,
-): Draft {
+): ExpenseDraft {
   return {
     ...draft,
     assets: draft.assets.map((current) =>
@@ -94,24 +98,24 @@ export function updateExpenseAsset(
 }
 
 /** Seed missing VAT choices once when the editor opens. */
-export function startingExpenseDraft(initial: Draft): Draft {
-  const e = initial.expense;
-  const day = e.vatDate ? null : suggestedExpenseVatDate(e);
+export function startingExpenseDraft(initial: ExpenseDraft): ExpenseDraft {
+  const expense = initial.expense;
+  const day = expense.vatDate ? null : suggestedExpenseVatDate(expense);
   // Older unreviewed fees can still have no VAT choice. Suggest the same
   // treatment as a new fee without changing any saved VAT decision.
-  const suggestFee = e.items.some(
-    (i) => feeCategory(i.category) && i.vat === "pending",
+  const suggestFee = expense.items.some(
+    (item) => feeCategory(item.category) && item.vat === "pending",
   );
   if (!day && !suggestFee) return initial;
   return {
     ...initial,
     expense: {
-      ...e,
-      vatDate: day ?? e.vatDate,
-      items: e.items.map((i) =>
-        feeCategory(i.category) && i.vat === "pending"
-          ? { ...i, vat: "exempt" as const }
-          : i,
+      ...expense,
+      vatDate: day ?? expense.vatDate,
+      items: expense.items.map((item) =>
+        feeCategory(item.category) && item.vat === "pending"
+          ? { ...item, vat: "exempt" as const }
+          : item,
       ),
     },
   };
@@ -119,31 +123,31 @@ export function startingExpenseDraft(initial: Draft): Draft {
 
 /** Leave a manually split payment alone, even when the bill total changes. */
 function adjustedPayments(
-  d: Draft,
+  expenseDraft: ExpenseDraft,
   data: Finance,
   preferred: BankTransaction | undefined,
   created: boolean,
   total: number | undefined,
 ) {
-  const e = d.expense;
-  const b = data.ledger;
-  let payments = d.payments;
+  const expense = expenseDraft.expense;
+  const ledger = data.ledger;
+  let payments = expenseDraft.payments;
   if (
     created &&
     total !== undefined &&
     preferred &&
-    d.payments.length === 1 &&
-    preferred.currencyCode === e.currency
+    expenseDraft.payments.length === 1 &&
+    preferred.currencyCode === expense.currency
   ) {
-    const [payment] = d.payments;
+    const [payment] = expenseDraft.payments;
     const [link] = payment.links;
     const available =
-      -preferred.amountMinor - (bankBalances(b).get(preferred.id) ?? 0);
+      -preferred.amountMinor - (bankBalances(ledger).get(preferred.id) ?? 0);
     if (
       payment.links.length === 1 &&
       link.bankId === preferred.id &&
       payment.amount === link.amount &&
-      payment.amount === Math.min(e.total, available)
+      payment.amount === Math.min(expense.total, available)
     ) {
       const amount = Math.min(total, available);
       payments = [
@@ -198,38 +202,45 @@ function updatedVatDate(
  * suggestions for the whole draft.
  */
 export function patchExpense(
-  d: Draft,
+  expenseDraft: ExpenseDraft,
   data: Finance,
-  p: Partial<Expense>,
+  patch: Partial<Expense>,
   { needsDates, suggested, suggestedDay, preview }: ExpenseReviewResult,
   { created, preferred, manualStatus, manualPeriod, sameDates }: EditContext,
   updatedAssets?: Asset[],
-): Draft {
-  const e = d.expense;
-  const expense = { ...e, ...p };
-  if (created && p.date && !manualStatus && p.status === undefined)
-    expense.status = taxSettingsOn(data, p.date).vatStatus;
+): ExpenseDraft {
+  const previousExpense = expenseDraft.expense;
+  const expense = { ...previousExpense, ...patch };
+  if (created && patch.date && !manualStatus && patch.status === undefined)
+    expense.status = taxSettingsOn(data, patch.date).vatStatus;
   if (
     expense.feeStatementKept &&
     (!exemptFee(expense) ||
-      expense.supplier !== e.supplier ||
-      expense.date !== e.date ||
-      expense.total !== e.total)
+      expense.supplier !== previousExpense.supplier ||
+      expense.date !== previousExpense.date ||
+      expense.total !== previousExpense.total)
   )
     delete expense.feeStatementKept;
   if (
-    p.date !== undefined &&
+    patch.date !== undefined &&
     needsDates &&
     (sameDates ||
       (created &&
         suggested &&
-        [e.vatDate, e.serviceDate, e.received].every((v) => v === e.date)))
+        [
+          previousExpense.vatDate,
+          previousExpense.serviceDate,
+          previousExpense.received,
+        ].every((date) => date === previousExpense.date)))
   ) {
-    expense.serviceDate = expense.received = expense.vatDate = p.date || null;
+    expense.serviceDate =
+      expense.received =
+      expense.vatDate =
+        patch.date || null;
   }
   if (
-    Object.keys(p).some(
-      (k) =>
+    Object.keys(patch).some(
+      (field) =>
         ![
           "notes",
           "documents",
@@ -238,33 +249,49 @@ export function patchExpense(
           "oneOffConversionFee",
           "reference",
           "invoiceChecked",
-        ].includes(k),
+        ].includes(field),
     )
   )
     expense.invoiceChecked = false;
   if (
-    p.total !== undefined &&
-    !p.items &&
-    e.items.length === 1 &&
-    preview.total.gross === e.total
+    patch.total !== undefined &&
+    !patch.items &&
+    previousExpense.items.length === 1 &&
+    preview.total.gross === previousExpense.total
   )
-    expense.items = [{ ...e.items[0], amount: p.total, inclusive: true }];
+    expense.items = [
+      { ...previousExpense.items[0], amount: patch.total, inclusive: true },
+    ];
   // Apply suggestions after changing the line amounts and linked dates.
-  if (p.vatDate === undefined && !manualPeriod)
-    expense.vatDate = updatedVatDate(e, expense, p, suggestedDay);
+  if (patch.vatDate === undefined && !manualPeriod)
+    expense.vatDate = updatedVatDate(
+      previousExpense,
+      expense,
+      patch,
+      suggestedDay,
+    );
 
-  const payments = adjustedPayments(d, data, preferred, created, p.total);
+  const payments = adjustedPayments(
+    expenseDraft,
+    data,
+    preferred,
+    created,
+    patch.total,
+  );
   const reset =
-    p.status !== undefined ||
-    p.currency !== undefined ||
-    p.date !== undefined ||
-    p.total !== undefined;
+    patch.status !== undefined ||
+    patch.currency !== undefined ||
+    patch.date !== undefined ||
+    patch.total !== undefined;
   return {
-    ...d,
+    ...expenseDraft,
     expense,
     payments,
     assets:
-      updatedAssets ?? (reset ? suggestedAssets(expense, d.assets) : d.assets),
+      updatedAssets ??
+      (reset
+        ? suggestedAssets(expense, expenseDraft.assets)
+        : expenseDraft.assets),
   };
 }
 
@@ -273,22 +300,22 @@ export function patchExpense(
  * All earlier payment links and valuations belong to the previous currency.
  */
 export function changeExpenseCurrency(
-  d: Draft,
+  expenseDraft: ExpenseDraft,
   data: Finance,
   currency: CurrencyCode,
   created: boolean,
   preferred?: BankTransaction,
-): Draft {
-  const e = d.expense;
-  const b = data.ledger;
+): ExpenseDraft {
+  const previousExpense = expenseDraft.expense;
+  const ledger = data.ledger;
   const available = preferred
-    ? -preferred.amountMinor - (bankBalances(b).get(preferred.id) ?? 0)
+    ? -preferred.amountMinor - (bankBalances(ledger).get(preferred.id) ?? 0)
     : 0;
   const original = preferred?.original;
   // The statement's original amount describes the full debit. Once
   // part is allocated, the remaining foreign amount cannot be inferred.
   const total =
-    created && preferred && e.items.length === 1
+    created && preferred && previousExpense.items.length === 1
       ? preferred.currencyCode === currency
         ? available
         : currency === original?.currency &&
@@ -297,11 +324,15 @@ export function changeExpenseCurrency(
           : 0
       : 0;
   const expense = {
-    ...e,
+    ...previousExpense,
     currency,
     total,
     feeStatementKept: undefined,
-    items: e.items.map((i) => ({ ...i, amount: total, inclusive: true })),
+    items: previousExpense.items.map((item) => ({
+      ...item,
+      amount: total,
+      inclusive: true,
+    })),
     valuations: [],
     invoiceChecked: false,
   };
@@ -318,7 +349,7 @@ export function changeExpenseCurrency(
   return {
     expense,
     payments,
-    assets: suggestedAssets(expense, d.assets),
+    assets: suggestedAssets(expense, expenseDraft.assets),
   };
 }
 
@@ -333,7 +364,7 @@ export function addExpenseItem(expense: Expense, linesGross: number) {
  * Remove a line from a split bill and detach its asset. When one line
  * remains its gross sets the total, even if the amount was entered net.
  */
-export function removeExpenseItem(draft: Draft, item: Item) {
+export function removeExpenseItem(draft: ExpenseDraft, item: Item) {
   const { expense, assets } = draft;
   const items = expense.items.filter((line) => line !== item);
   const update: Partial<Expense> = { items };
@@ -346,7 +377,7 @@ export function removeExpenseItem(draft: Draft, item: Item) {
  * determine the bill total. For mixed items the user retains control of that total.
  */
 export function expenseItemChange(
-  d: Draft,
+  expenseDraft: ExpenseDraft,
   item: Item,
   changes: Partial<Item>,
   {
@@ -355,36 +386,41 @@ export function expenseItemChange(
     domestic,
   }: { fee: boolean; created: boolean; domestic: boolean },
 ) {
-  const e = d.expense;
+  const expense = expenseDraft.expense;
   const next = { ...item, ...changes };
-  const items = e.items.map((i) => (i === item ? next : i));
-  const previous = d.assets.find((a) => a.itemId === item.id);
+  const items = expense.items.map((line) => (line === item ? next : line));
+  const previous = expenseDraft.assets.find(
+    (candidate) => candidate.itemId === item.id,
+  );
   const asset =
     changes.deduction !== undefined || changes.input !== undefined
       ? previous
-      : suggest(next, e, changes.category ? undefined : previous);
+      : suggest(next, expense, changes.category ? undefined : previous);
   const update: Partial<Expense> = { items };
   if (
     !fee &&
-    e.items.length === 1 &&
+    expense.items.length === 1 &&
     (changes.amount !== undefined ||
       changes.vat !== undefined ||
       changes.foreignRate !== undefined)
   ) {
-    update.total = impact(next, e.status).gross;
+    update.total = impact(next, expense.status).gross;
   }
   if (
     created &&
     domestic &&
     (changes.vat === "standard" || changes.vat === "reduced") &&
-    !e.serviceDate &&
-    !e.received &&
-    !e.vatDate
+    !expense.serviceDate &&
+    !expense.received &&
+    !expense.vatDate
   ) {
-    update.serviceDate = update.received = update.vatDate = e.date || null;
+    update.serviceDate =
+      update.received =
+      update.vatDate =
+        expense.date || null;
   }
   const assets = [
-    ...d.assets.filter((a) => a.itemId !== item.id),
+    ...expenseDraft.assets.filter((candidate) => candidate.itemId !== item.id),
     ...(asset ? [asset] : []),
   ];
   return { update, assets };

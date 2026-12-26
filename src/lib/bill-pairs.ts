@@ -5,7 +5,7 @@
  */
 
 import type { BankTransaction } from "./bank";
-import { progress, type Draft } from "./ledger";
+import { progress, type ExpenseDraft } from "./ledger";
 
 /**
  * Amount in minor units assigned to one bill. A null paymentId means the share needs
@@ -23,7 +23,7 @@ const normal = (s: string) => s.toLowerCase().trim().replace(/\s+/gu, " ");
  * A suggestion must explain the entire remaining debit. Keep ambiguous pairs
  * separate, and leave competing payment choices to the manual picker.
  */
-export function billPairs(drafts: Draft[], row: BankTransaction) {
+export function billPairs(drafts: ExpenseDraft[], row: BankTransaction) {
   const text = normal(
     [row.counterparty, row.description, row.reference].join(" "),
   );
@@ -31,15 +31,15 @@ export function billPairs(drafts: Draft[], row: BankTransaction) {
   if (total <= 0 || row.original || row.fee?.amount) return [];
   const pairs: [BillShare, BillShare][] = [];
   const buckets = new Map<string, BillShare[]>();
-  for (const { expense: e, payments } of drafts) {
-    const supplier = normal(e.supplier),
-      ref = normal(e.reference);
-    const age = (Date.parse(row.date) - Date.parse(e.date)) / 86400000;
+  for (const { expense, payments } of drafts) {
+    const supplier = normal(expense.supplier),
+      ref = normal(expense.reference);
+    const age = (Date.parse(row.date) - Date.parse(expense.date)) / 86400000;
     if (
       !supplier ||
       !ref ||
       !text.includes(supplier) ||
-      e.currency !== row.currencyCode ||
+      expense.currency !== row.currencyCode ||
       age < 0 ||
       age > 90
     )
@@ -53,20 +53,29 @@ export function billPairs(drafts: Draft[], row: BankTransaction) {
     )
       continue;
     const open = payments.filter(
-      (p) =>
-        p.method === "bank" &&
-        !p.links.some((l) => l.bankId === row.id) &&
-        p.amount > p.links.reduce((s, l) => s + l.amount, 0),
+      (payment) =>
+        payment.method === "bank" &&
+        !payment.links.some((link) => link.bankId === row.id) &&
+        payment.amount >
+          payment.links.reduce((sum, link) => sum + link.amount, 0),
     );
     if (open.length > 1) continue;
-    const p = open[0];
-    if (p && Math.abs(Date.parse(row.date) - Date.parse(p.date)) > 7 * 86400000)
+    const payment = open[0];
+    if (
+      payment &&
+      Math.abs(Date.parse(row.date) - Date.parse(payment.date)) > 7 * 86400000
+    )
       continue;
-    const amount = p
-      ? p.amount - p.links.reduce((s, l) => s + l.amount, 0)
-      : progress(payments, e.total).remaining;
+    const amount = payment
+      ? payment.amount -
+        payment.links.reduce((sum, link) => sum + link.amount, 0)
+      : progress(payments, expense.total).remaining;
     if (amount <= 0 || amount >= total) continue;
-    const share = { expenseId: e.id, amount, paymentId: p?.id ?? null };
+    const share = {
+      expenseId: expense.id,
+      amount,
+      paymentId: payment?.id ?? null,
+    };
     const key = (value: number) => JSON.stringify([supplier, value]);
     for (const other of buckets.get(key(total - amount)) ?? []) {
       pairs.push([other, share]);

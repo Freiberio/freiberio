@@ -7,7 +7,13 @@ import assert from "node:assert/strict";
 import { mapStatement, readStatement, suggestMapping } from "../../../src/lib/bank-csv";
 import { prepareAdjustment } from "../../../src/lib/invoice-adjustment";
 import type { DraftInvoice } from "../../../src/lib/invoices";
-import { draftOf, invoiceBalances, newExpense, type Draft, type ExpensePayment } from "../../../src/lib/ledger";
+import {
+  draftOf,
+  invoiceBalances,
+  newExpense,
+  type ExpenseDraft,
+  type ExpensePayment,
+} from "../../../src/lib/ledger";
 import { profileOn } from "../../../src/lib/profile-history";
 import type { Practice } from "../practice";
 import { conversionsFor, statementRow, transaction } from "../run-scenario";
@@ -153,7 +159,7 @@ export async function execute(book: Practice, account: string, step: Action) {
       }
       const { create } = step;
       assert.equal(!!bill, !create, step.reference);
-      const draft: Draft = create ? {
+      const draft: ExpenseDraft = create ? {
         expense: newExpense(profileOn(profile, create.date).vatStatus, create.date, create.total),
         payments: [], assets: [],
       } : structuredClone(draftOf(ledger, bill!));
