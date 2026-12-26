@@ -30,6 +30,7 @@ import {
 } from "./format";
 import { readData, writeData } from "./data";
 import { DataError } from "./workspace";
+import { checkForm } from "./form-conflicts";
 
 /**
  * The in-memory unit retired by lock or unlock. A key, envelope and parsed backup
@@ -440,6 +441,7 @@ export async function workspaceRequest(
       if (options.method !== "POST" || typeof options.body !== "string")
         throw new DataError("Invalid request.");
       const input = JSON.parse(options.body);
+      checkForm(original.backup, url.pathname, input);
       if (url.pathname === "/api/backups") {
         // Refresh first, then compare with the current backup the user downloaded.
         await refresh(original, epoch);

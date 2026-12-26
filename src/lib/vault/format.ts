@@ -49,6 +49,12 @@ export const vaultStatusSchema = z
 export const lockedMessage = "Unlock your encrypted workspace first.";
 export const conflictMessage =
   "Your workspace changed on another device. Reload before trying again.";
+export const retryEditMessage =
+  "Another change was saved first. Your input is still here. Try saving again after the workspace refreshes.";
+export const staleRecordMessage =
+  "This record changed elsewhere. Nothing was saved. Your input is still here. Copy your changes before closing and reopening the record.";
+export const staleProfileMessage =
+  "This section changed elsewhere. Nothing was saved. Your input is still here. Review the saved section before applying your changes.";
 export const decryptMessage =
   "Could not unlock this data. Check your recovery key or data unlock passphrase.";
 export const saveMessage =

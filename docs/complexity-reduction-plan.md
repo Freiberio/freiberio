@@ -151,7 +151,7 @@ Use the [editor checks](testing.md#reviewing-the-drawer-and-workspace) to review
 7. [Modal coordination](../src/components/workspace/workspace-dialog.tsx).
 8. [Workspace loading, refresh and mutations](../src/components/workspace/use-workspace-data.ts).
 
-Leave `refresh` and `mutate` until last because of the [confirmed stale edit across tabs](codebase-review.md#confirmed-lost-edit-in-two-tabs). Refreshing a snapshot can leave an open form holding older values. Check the [save order](architecture.md#refresh-and-save-order) and [workspace tests](testing.md#workspace-screens). The stale edit and [tracker totals after midnight](codebase-review.md#tracker-totals-after-midnight) remain separate follow-ups.
+The [stale edit across tabs](codebase-review.md#confirmed-lost-edit-in-two-tabs) was reproduced before and after the extraction. The later reliability phase covers it in the [save order](architecture.md#refresh-and-save-order) and [workspace tests](testing.md#workspace-screens). [Tracker totals after midnight](codebase-review.md#tracker-totals-after-midnight) remain a separate follow-up.
 
 **Completion criterion.** `WorkspaceApp` primarily coordinates navigation, shared state and the active workspace screen.
 
@@ -202,9 +202,11 @@ For example, `before` still appears in three contracts. [invoiceBalances](../src
 
 During P1–P7, record findings in the [codebase review](codebase-review.md) with a fictional example, the observed result and any uncertainty about the expected behaviour. If an extraction introduces a difference, stop and investigate it in that step. Keep fixes for existing defects separate.
 
-Once P7 is complete, revisit every open finding, including any added during P5–P7. Work in order of impact.
+The reliability and data integrity phase follows P7. The numbers below refer to [review priorities](codebase-review.md), separate from the refactoring phases above.
 
-- [ ] Start with the [lost edit across tabs](codebase-review.md#confirmed-lost-edit-in-two-tabs), [queued edits across a lock](codebase-review.md#queued-edits-across-a-lock) and [financial decisions](codebase-review.md#financial-decisions). Separate reproducible data loss from cases that need a decision on VAT periods, currency support or corrections.
+- [x] **P0.1** — Protect [open forms across tabs](codebase-review.md#confirmed-lost-edit-in-two-tabs). Reject stale saves and retain the user's input.
+- [ ] **P0.2** — Bind [queued work](codebase-review.md#queued-edits-across-a-lock) to the submitting session and isolate delayed errors.
+- [ ] Review [financial decisions](codebase-review.md#financial-decisions). Separate reproducible data loss from cases that need a decision on VAT periods, currency support or corrections.
 - [ ] Review [bank history, classification, restored drafts and timer limits](codebase-review.md#p1--add-regression-cases-before-extending-the-affected-paths), [manual depreciation](codebase-review.md#manual-depreciation-can-be-replaced) and [tracker totals after midnight](codebase-review.md#tracker-totals-after-midnight). Check the [empty allocation input](codebase-review.md#empty-allocation-input), [order-sensitive comparisons](codebase-review.md#p2--improve-readability-in-small-tested-steps) and [queued file list](codebase-review.md#p7--review-local-dispatch).
 - [ ] For each confirmed defect, capture the failing case, fix it in its own change and verify the expected result. Update tests that deliberately demonstrate the old behaviour. Record the outcome and link the regression test in the review.
 

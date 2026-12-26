@@ -89,6 +89,7 @@ sequenceDiagram
   participant S as Vault handler
   participant DB as MySQL
   UI->>C: writeLocal or saveBankCommand
+  C->>C: Check original form values after waiting in the queue
   C->>D: writeData on current snapshot
   D-->>C: Validated candidate and result
   C->>C: Encrypt for revision N + 1
@@ -117,6 +118,7 @@ The diagram shows an ordinary edit. [workspaceRequest](../src/lib/vault/client.t
 | Guard | Scope |
 | --- | --- |
 | `sequential`, `stillOpen` | Local reads, edits and encrypted exports share a per-tab queue. Session checks start when an operation runs. [Waiting work can survive a lock and reopen](codebase-review.md#queued-edits-across-a-lock). A PUT already sent may still commit. Reload and verify an uncertain outcome. |
+| [Original form values](#refresh-and-save-order) | Compare the fields at opening with the current snapshot before applying a form edit. Unrelated records can change without invalidating the edit. |
 | Draft `version`, entry `updatedAt`, ledger `revision` | Detect stale edits within the decrypted graph. These checks vary by command. An invoice adjustment also advances the ledger revision. |
 | Envelope `revision` | [PUT](../src/app/api/vault/route.ts) checks the workspace, next revision and current key ID on normal saves. A database transaction admits one writer per revision across devices. No merge or offline queue. |
 | Format versions and tax rule ID | Describe how to read saved data and which calculations supported a confirmation. These do not count saves. The envelope stays at version 1 while the payload can reach version 8. |
@@ -133,7 +135,7 @@ The gate subscribes with `useSyncExternalStore`. The unlocked session normally s
 | --- | --- |
 | **Order and copies** | Reads can install a newer snapshot, so `sequential` orders reads, edits and `encryptedBackup` together. A rejection leaves the queue usable. JSON at submission captures form values and omits undefined object fields. JSON on the way back detaches nested records from the live snapshot. Returning those records directly would let a view mutate them. See [transport tests](../tests/unit/vault-client.test.ts) and [order-sensitive comparisons](#comparing-saved-records). |
 | **Read variants** | Reads refresh first. [invoicesRead](../src/lib/vault/invoices.ts) uses the query to select a list, one invoice or source entries, including repeated `entry` keys. [workspaceRead](../src/lib/vault/workspace.ts) exports all filtered rows before pagination. [ReportExport](../src/components/workspace/report-filters.tsx) reads localised CSV as text and errors as JSON. Preserve the [export and filter checks](../tests/unit/vault-data.test.ts). |
-| **Edits and revisions** | Ordinary edits use the in-memory snapshot. `writeData` clones it for workspace, invoice and profile edits. Bank owns its clone because [Undo](../tests/unit/bank-operations.test.ts) requires the exact validated ledger. [beginBankChange](../src/lib/vault/bank-ledger.ts) checks the submitted ledger revision when present. The separate [conditional PUT](../src/app/api/vault/route.ts) protects the envelope revision. Neither detects every [stale form](codebase-review.md#confirmed-lost-edit-in-two-tabs). |
+| **Edits and revisions** | Ordinary edits use the in-memory snapshot. `writeData` clones it for workspace, invoice and profile edits. Bank owns its clone because [Undo](../tests/unit/bank-operations.test.ts) requires the exact validated ledger. [beginBankChange](../src/lib/vault/bank-ledger.ts) checks the submitted ledger revision when present. The separate [conditional PUT](../src/app/api/vault/route.ts) protects the envelope revision. An [open form](#refresh-and-save-order) also needs a check against the fields that the user saw. |
 | **Originals** | The [file array travels by reference](codebase-review.md#p7--review-local-dispatch). `stageOriginals` reuses known digests and [uploads](../src/lib/vault/receipts.ts) new encrypted originals before bank command validation. Only the successful envelope PUT activates pending IDs. |
 | **Backups** | The [backup screen](../src/components/workspace-backups.tsx) uses `readLocal("backups")` for plaintext and `encryptedBackup()` for encrypted export. The client handles both outside `readData`. Unlocked restore refreshes first, checks the downloaded revision and [issued history](../tests/unit/invoice-issue.test.ts), then reuploads originals and replaces the inventory with the snapshot. See [backup procedures](backups.md#restore-while-unlocked). |
 | **Errors and cancellation** | `workspaceRequest` rethrows a DOM `AbortError`. It preserves `DataError` status and returns 400 for other errors, using the first Zod issue for validation. A JSON 401 from `serverJson` locks the tab. Preserve 409 for conflicts and 423 for a locked vault. A missing PUT acknowledgement can leave the outcome unknown even when the caller sees an error. |
@@ -164,7 +166,13 @@ Seek approval before a migration. Start with the single read only if a result mi
 
 After a tracker or directory write, `mutate` waits for the local refresh attempt, then signals other tabs. A failed read can display an error after a successful save. Invoice and profile callbacks start a refresh and signal immediately. [useFinance](../src/components/finance-controls.tsx) handles finance saves separately. Storage notifications carry a timestamp only.
 
-A newer snapshot does not necessarily update an open form. A [two-tab client edit](codebase-review.md#confirmed-lost-edit-in-two-tabs) demonstrates why a successful revision check alone cannot establish that the submitted fields are current.
+**26 December 2026 · Open forms and competing saves.** A list refresh can advance the vault revision while a dialog still contains old values. [WorkspaceDialogs](../src/components/workspace/workspace-dialog.tsx) retains the row that the user opened. [writeLocal](../src/lib/vault/local.ts) copies it with the edited fields. After earlier reads finish, [checkForm](../src/lib/vault/form-conflicts.ts) compares that original with the current snapshot before `writeData`. The original stays in the browser and adds no persisted fields.
+
+- Client and project edits compare saved fields, ignoring counts and expanded relations. Editing or deleting a time entry checks its original values. The timer start dialog keeps its original timer ID and start instant even if a different timer starts.
+- [BusinessProfileForm](../src/components/business-profile.tsx) keeps separate histories for business details and tax. Compare only the [section fields](../src/lib/profile-draft.ts) at the selected effective date. Saving billing cannot advance an open tax draft. A confirmed reload replaces just the affected section.
+- A local mismatch returns 409 without a PUT. The form stays open for review. A competing remote save can still win the conditional PUT. In that case the workspace or profile refreshes its snapshot and waits for an explicit retry. The retry checks the original again.
+
+Reject the whole stale edit because fields such as currency and rate are interdependent. Comparing the complete envelope revision at form opening would also reject edits to unrelated records. See the [two-tab regression](codebase-review.md#confirmed-lost-edit-in-two-tabs).
 
 ## Finance previews
 

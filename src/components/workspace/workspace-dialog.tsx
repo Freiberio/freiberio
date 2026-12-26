@@ -4,19 +4,18 @@
  * own their own drafts and navigation guards.
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Message } from "@/lib/i18n";
 import type { Client, Data, Entry, Project } from "@/lib/types";
 import type { WorkspaceEdit } from "@/lib/vault/local";
-import { Dialog } from "../dialog";
+import { Dialog, revealField } from "../dialog";
 import { ClientForm, ProjectForm, EntryForm } from "../forms";
 import { useLanguage } from "../language-provider";
 import { ReportIssueDialog } from "../report-issue";
 
 /**
- * An open dialog retains the item it started with across list refreshes. In
- * particular, ClientForm can submit older fields after the vault has advanced. See
- * docs/codebase-review.md#confirmed-lost-edit-in-two-tabs.
+ * Retain the item the user opened across list refreshes. The vault compares
+ * that baseline with the current row when the edit reaches the queue.
  */
 type Modal =
   | { kind: "client"; item?: Client }
@@ -94,7 +93,7 @@ function ConfirmAction({
     const saved = await actions.mutate(
       archive
         ? { action: modal.action, id: modal.item.id, archived: true }
-        : { action: "delete-entry", id: modal.item.id },
+        : { action: "delete-entry", id: modal.item.id, original: modal.item },
     );
     if (saved) dismiss();
   }
@@ -153,14 +152,25 @@ export function WorkspaceDialogs({
 }) {
   const { t, errorText } = useLanguage();
   const { modal, dismiss, issueTrigger, closeIssue } = dialogs;
-  const form = { busy: actions.busy, onSave: actions.mutate, onClose: dismiss };
+
+  const alert = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (error && alert.current) revealField(alert.current);
+  }, [error]);
+
+  async function save(body: WorkspaceEdit) {
+    // A failed refresh after a successful save belongs on the page. Only
+    // an explicit cancel should clear an error as the dialog closes.
+    if (await actions.mutate(body)) dismiss();
+  }
+
+  const form = { busy: actions.busy, onSave: save, onClose: close };
   const defaults = {
     defaultHourlyRateMinor: data?.defaultHourlyRateMinor ?? null,
     defaultCurrencyCode: data?.defaultCurrencyCode ?? "GBP",
   };
 
-  // Escape, backdrop and confirmation Cancel dismiss an idle dialog and
-  // its error. Form callbacks also run after a save, while busy may be true.
   function close() {
     if (actions.busy) return;
     dismiss();
@@ -177,7 +187,12 @@ export function WorkspaceDialogs({
           onClose={close}
         >
           {error && (
-            <div className="error-message" role="alert">
+            <div
+              ref={alert}
+              className="error-message"
+              role="alert"
+              tabIndex={-1}
+            >
               {errorText(error)}
             </div>
           )}

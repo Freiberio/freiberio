@@ -1,6 +1,6 @@
 # Codebase review and follow-up priorities
 
-Reviewed 25–26 December 2026 against the development version with payload format 8 and tax rules DE-2026.2. The findings below describe the current behaviour. Proposed changes need their own decisions and tests. The [release plan](development-backlog.md#release-plan) tracks readiness for real data.
+Reviewed 25–26 December 2026 against the development version with payload format 8 and tax rules DE-2026.2. Resolved findings retain the original failure and link to regression tests. Open findings still need decisions or evidence. The [release plan](development-backlog.md#release-plan) tracks readiness for real data.
 
 Record defects found during the refactoring here. The [complexity reduction plan](complexity-reduction-plan.md#after-p7--review-the-documented-bugs) schedules a review of open findings after P7. The priorities below describe the urgency of each finding independently of the refactoring phases.
 
@@ -10,18 +10,11 @@ Record defects found during the refactoring here. The [complexity reduction plan
 
 ### Confirmed lost edit in two tabs
 
-**Saving an old client form can silently undo a newer change.** Reproduced with two isolated browser tabs rendering [WorkspaceApp](../src/components/workspace-app.tsx), the actual [vault client](../src/lib/vault/client.ts) and an in-memory encrypted store that checks the expected revision. Routing and HTTP storage were simulated.
+**P0.1 · Fixed 26 December 2026.** In tab A, edit the notes for Home. Rename Home in B, then let A refresh its list. Previously, A could save the new notes **and restore the old name**. The revision was current but the dialog still held the earlier client.
 
-1. Open the same client in both tabs at revision 1. Edit the notes in tab A.
-2. Rename the client in tab B and save. Revision 2 contains the new name.
-3. Wait until tab A's client list shows the new name. The open form still contains the original name.
-4. Save the note in A. Revision 3 contains the new note **and the old name**. Both saves report success.
+[The two-tab test](../tests/browser/workspace-browser.ts) exercises two different conflicts with an intercepted encrypted store. An old envelope fails the server revision check. After a refresh, [checkForm](../src/lib/vault/form-conflicts.ts) rejects the stale record locally before a PUT. The form retains the note. Reopening the renamed client and reapplying the note saves both changes. There is no automatic merge.
 
-[ClientForm](../src/components/forms.tsx) submits every field from the older dialog. Refresh has already loaded revision 2, so the conditional write succeeds. [save-client](../src/lib/vault/workspace.ts) has no check against the client originally opened.
-
-**Regression coverage added 26 December 2026.** The [two-tab scenario](testing.md#workspace-screens) runs the app against an intercepted encrypted store. With the old snapshot, the first save gets a conflict and the notes stay open. After a second rename and background refresh, the list updates, the open form keeps its old name and submitting it overwrites the rename. Both outcomes were reproduced before and after the workspace split.
-
-**First follow-up** — Preserve both changes or surface an explicit conflict while retaining unsaved input. Update the [current behaviour assertion](../tests/browser/workspace-browser.ts) with the fix. Compare [draft version checks](../src/lib/vault/invoices.ts) and [transport conflicts](../tests/unit/vault-client.test.ts). Check project, profile and time forms for the same pattern.
+The same check protects project and time-entry edits, entry deletion, a running timer’s start and the selected business profile section. A confirmed section reload leaves other drafts intact. See [save order](architecture.md#refresh-and-save-order) and [guard tests](../tests/unit/form-conflicts.test.ts).
 
 ### Queued edits across a lock
 
@@ -84,7 +77,7 @@ Reproduced on 26 December 2026 with [a draft test](../tests/unit/expense-draft.t
 
 Reviewed again on 26 December 2026. The [drawer decision table](testing.md#finance-drawer-decisions) and [module index](architecture.md#module-index) now separate preview rules from UI state and independent validation. Components call [typed local operations](../src/lib/vault/local.ts). The underlying dispatcher still uses JSON and local responses to preserve queue, CSV and error behaviour.
 
-**Remaining review points** include the size of [the bank chooser](../src/components/bank-tax.tsx), response types outside bank saves and [order-sensitive comparisons](architecture.md#comparing-saved-records). A reordered issue request can fail even with equivalent fields. Decide whether to accept that input separately from the rule protecting the order of issued invoice lines. The financial and stale-edit findings above remain open.
+**Remaining review points** include the size of [the bank chooser](../src/components/bank-tax.tsx), response types outside bank saves and [order-sensitive comparisons](architecture.md#comparing-saved-records). A reordered issue request can fail even with equivalent fields. Decide whether to accept that input separately from the rule protecting the order of issued invoice lines. The [financial decisions](#financial-decisions) remain open.
 
 ## P3 · Simplify the expense editor
 
@@ -92,7 +85,7 @@ The [expense sections](architecture.md#expense-editor) share a single parent dra
 
 ## P4 · Break down the workspace application
 
-[WorkspaceApp](../src/components/workspace-app.tsx) routes the active screen and shares state across [the workspace components](architecture.md#workspace-screens). The [two-tab issue](#confirmed-lost-edit-in-two-tabs) remains open.
+[WorkspaceApp](../src/components/workspace-app.tsx) routes the active screen and shares state across [the workspace components](architecture.md#workspace-screens). The [two-tab regression](#confirmed-lost-edit-in-two-tabs) now covers the interval between a list refresh and a form submission.
 
 ### Tracker totals after midnight
 

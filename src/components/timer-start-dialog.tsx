@@ -16,10 +16,11 @@ import { timerStartSchema } from "@/lib/validation";
  * Stage a local start time and leave the dialog open on validation or save failure.
  * The parent decides when a successful change can close it.
  */
-export function TimerStartDialog({ startedAt, running, busy, onClose, onApply }: {
+export function TimerStartDialog({ startedAt, running, busy, saveError, onClose, onApply }: {
   startedAt: string | null;
   running: boolean;
   busy: boolean;
+  saveError: string;
   onClose: () => void;
   onApply: (value: string | null) => Promise<boolean>;
 }) {
@@ -27,7 +28,10 @@ export function TimerStartDialog({ startedAt, running, busy, onClose, onApply }:
   const [initial] = useState(() => localInput(startedAt ?? new Date()).slice(0, 16));
   const [date, setDate] = useState(initial.slice(0, 10));
   const [time, setTime] = useState(initial.slice(11));
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | null>("");
+  // The dialog blocks interaction with the page alert. Show the actual
+  // conflict here while retaining the user's date and time.
+  const message = error ?? (saveError || "Could not save the timer start time.");
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const disabled = busy || saving;
@@ -49,7 +53,7 @@ export function TimerStartDialog({ startedAt, running, busy, onClose, onApply }:
         const result = timerStartSchema.safeParse(value);
         if (!result.success) throw new Error(result.error.issues[0].message);
       }
-      if (!await onApply(value)) throw new Error("Could not save the timer start time.");
+      if (!await onApply(value)) setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Check the entry times.");
     } finally {
@@ -74,7 +78,7 @@ export function TimerStartDialog({ startedAt, running, busy, onClose, onApply }:
           </label>
         </div>
         <p className="field-note">{t("Times use your device’s timezone.")}</p>
-        {error && <p className="error-message" role="alert">{errorText(error)}</p>}
+        {message && <p className="error-message" role="alert">{errorText(message)}</p>}
         <footer className="modal-footer">
           {!running && <button type="button" className="button secondary" disabled={disabled}
             onClick={() => void apply(true)}>{t("Use current time")}</button>}

@@ -53,7 +53,7 @@ Read [bank-workflow.test.ts](../tests/unit/bank-workflow.test.ts) and [expense-d
 | One standard line and one foreign VAT line | Keep the shared dates while the standard line has deductible input VAT. Hide them when neither line needs a period. Keep the entered foreign rate when switching treatments. |
 | A debit with an original foreign amount is partly used | Never infer a foreign remainder from the original amount. Preserve independently edited payment shares when changing the bill total. |
 
-For the local adapter, [vault-client.test.ts](../tests/unit/vault-client.test.ts) checks queued copies, cancelled reads, the CSV response, encrypted writes, file reuse and error statuses. [Issue and restore tests](../tests/unit/invoice-issue.test.ts) exercise [JSON comparisons](architecture.md#comparing-saved-records).
+For the local adapter, [vault-client.test.ts](../tests/unit/vault-client.test.ts) checks queued copies, cancelled reads, the CSV response, encrypted writes, file reuse and error statuses. [Form conflict tests](../tests/unit/form-conflicts.test.ts) cover projects, clients, time entries, effective dates and numbering. [Issue and restore tests](../tests/unit/invoice-issue.test.ts) exercise [JSON comparisons](architecture.md#comparing-saved-records).
 
 ## Bank operation regression tests
 
@@ -109,7 +109,7 @@ Run these checks before and after changes to [the workspace](architecture.md#wor
 | Command | What to check |
 | --- | --- |
 | `node --import tsx tests/unit/workspace-time.test.ts` | Monday and month boundaries, 23- and 25-hour days, local query fields and eligibility after a selected row changes. |
-| `WORKSPACE_TEST=1 node --import tsx tests/browser/timer-browser.ts` | [Workspace scenarios](../tests/browser/workspace-browser.ts) in English and German. Check that the time bar and entry groups fill the padded workspace up to its standard 1,640 px limit. Select across pages, export a full day and retry a refused bulk update. Two tabs compare a rejected write with a [known lost edit](codebase-review.md#confirmed-lost-edit-in-two-tabs) after refresh. Update the old-name assertion when fixing that issue. A failed Bank read must replace the loading status with an error and allow a fresh read. |
+| `WORKSPACE_TEST=1 node --import tsx tests/browser/timer-browser.ts` | [Workspace scenarios](../tests/browser/workspace-browser.ts) in English and German. Check that the time bar and entry groups fill the padded workspace up to its standard 1,640 px limit. Select across pages, export a full day and retry a refused bulk update. Two tabs exercise an envelope conflict and a [stale form](codebase-review.md#confirmed-lost-edit-in-two-tabs). Keep the typed note, reject the stale rename locally and verify both changes after reopening. Cancel and confirm a profile section reload with a second draft open. A failed Bank read must replace the loading status with an error and allow a fresh read. |
 | `node --import tsx tests/browser/invoice-browser.ts` | [Invoice staging](../tests/browser/invoice-browser.ts) starts from Tracker on English desktop and the Reports tab on German mobile. Both paths continue through issuing and PDF download. |
 | `BANK_TEST_MATRIX=1 BANK_TEST_PROJECTS=1 node --import tsx tests/browser/bank-browser.ts` | [Project filters](../tests/browser/projects-browser.ts), archive visibility, defaults for new projects and reselecting navigation badges in both languages on desktop and mobile. |
 

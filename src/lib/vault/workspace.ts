@@ -293,8 +293,8 @@ export function workspaceRead(
 
 /**
  * Mutate the caller’s private copy. A linked invoice line protects its source time
- * from editing or deletion. Saving client and project fields relies on the enclosing
- * save for revision checks.
+ * from editing or deletion. The browser checks the open form in form-conflicts.ts
+ * before calling this handler and the envelope revision when publishing.
  * @throws DataError for an invalid transition or missing target.
  */
 export function workspaceWrite(data: Snapshot, input: unknown) {
@@ -331,9 +331,6 @@ export function workspaceWrite(data: Snapshot, input: unknown) {
         duplicate();
       const existing = data.clients.find((c) => c.id === clientId);
       if (clientId && !existing) invalid("This item no longer exists.", 404);
-      // This checks existence only. A stale form can overwrite newer client fields if
-      // the tab refreshed its snapshot while the form stayed open. See
-      // docs/codebase-review.md#confirmed-lost-edit-in-two-tabs.
       if (existing)
         Object.assign(
           existing,
