@@ -1,6 +1,6 @@
 /**
  * @file Resolve active reporting rules separately from historical review
- * compatibility. Register a calculator in accounting.ts when adding a release. See
+ * compatibility. Register each engine in accounting/calculators.ts. See
  * docs/accounting.md for the revision policy.
  */
 

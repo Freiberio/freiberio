@@ -1,6 +1,6 @@
 /**
  * @file Advanced purchase choices shared by the expense editor. Align conditional
- * fields with inputVatApplies and impact in src/lib/accounting.ts.
+ * fields with inputVatApplies and impact in src/lib/accounting/2026/items.ts.
  */
 
 "use client";

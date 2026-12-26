@@ -140,17 +140,24 @@ test("profit includes cash VAT and tax office flows once, excluding transfers an
 
 test("period and annual sales bases retain cents and yield separate whole-euro estimates per rate", () => {
   const data = finance(exampleBackup());
-  direct(data, 1261, "standard", 201, "2026-02-19"); // 10.60
-  direct(data, 1261, "standard", 201, day);
+  const february = direct(data, 1261, "standard", 201, "2026-02-19"); // 10.60
+  const march = direct(data, 1261, "standard", 201, day);
   direct(data, 106, "reduced", 7, day); // 0.99
   const report = taxOverview(data, "03");
   assert.equal(report.period?.collected, 409);
   assert.equal(report.period?.totals?.sales, 190);
   assert.equal(report.annual?.totals?.sales, 399);
-  assert.equal(
-    report.annual?.fields.find((f) => f.field === 177)?.amount,
-    2120,
-  );
+  // Both payments arrived in March. Only one VAT base belongs to March.
+  const advance = report.period?.fields.find((f) => f.field === 81);
+  const annual = report.annual?.fields.find((f) => f.field === 177);
+  assert.equal(advance?.line, 13);
+  assert.equal(annual?.line, 24);
+  assert.equal(annual?.amount, 2120);
+  assert.deepEqual(advance?.contributions.map((c) => c.id), [march.bankId]);
+  assert.deepEqual(annual?.contributions.map((c) => [c.id, c.date, c.amount]), [
+    [february.bankId, "2026-02-19", 1060],
+    [march.bankId, day, 1060],
+  ]);
   assert.equal(taxOverview(data, "Q1").period?.totals?.sales, 399);
 });
 
