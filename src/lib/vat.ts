@@ -1,7 +1,7 @@
 /**
  * @file Invoice-line VAT inputs and historical reason codes. The editor and
  * invoice-issue.ts share this calculation. Report-year mappings are maintained
- * separately in rules-2026.ts.
+ * separately in accounting/2026/rules.ts.
  */
 
 export type VatInput = {

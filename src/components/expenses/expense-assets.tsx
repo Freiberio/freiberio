@@ -1,7 +1,7 @@
 /**
  * @file Configure depreciation for an individual asset. The draft supplies
- * its method and useful life. src/lib/accounting.ts owns eligibility and
- * the schedule used for the financial preview.
+ * its method and useful life. See src/lib/accounting/2026/depreciation.ts
+ * for eligibility and the schedule used for the financial preview.
  */
 
 "use client";

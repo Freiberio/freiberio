@@ -1,0 +1,256 @@
+# Complexity reduction plan
+
+Make each business rule easy to locate, understand, change and verify. Preserve application behaviour throughout. Judge each extraction by how easily a developer can follow it, without imposing file-length targets.
+
+## Progress and estimates
+
+The estimates include implementation, testing and review. Phase numbers here describe the order of refactoring. The [codebase review](codebase-review.md) tracks defects and their priorities separately.
+
+| Phase | Scope | Progress | Developer days |
+| --- | --- | --- | ---: |
+| [P0](#p0--regression-protection) | Regression protection | Bank command, Undo and CSV retry tests in `d820f7f` | 1–2 |
+| [P1](#p1--decompose-bank-and-ledger-operations) | Bank and ledger operations | Imports, classification, tax review, expenses and invoice payments extracted in `3615041` through `1bef627` | 3–5 |
+| [P2](#p2--simplify-the-bank-and-tax-interface) | Bank and tax interface | Finance decisions separated from React and local commands typed in `191113c` | 2–3 |
+| [P3](#p3--simplify-the-expense-editor) | Expense editor | Editor split into sections and draft helpers extended in `666b8ca` | 2–3 |
+| [P4](#p4--break-down-the-workspace-application) | Workspace application | [Workspace screens and shared hooks](architecture.md#workspace-screens) extracted in `c73690e` | 2–3 |
+| [P5](#p5--organise-accounting-calculations) | Accounting calculations | [Arithmetic, 2026 previews and reporting](architecture.md#accounting-calculations) separated | 3–5 |
+| [P6](#p6--improve-naming-and-consistency) | Naming and consistency | Planned | 1–2 |
+| [P7](#p7--review-architectural-abstractions) | Architectural review | Planned | 1–2 |
+| | **P0–P7 total** | **Preliminary estimate** | **15–25** |
+
+**After P7**, [review the documented bugs](#after-p7--review-the-documented-bugs). Estimate fixes separately once each issue has been reproduced and the intended behaviour agreed.
+
+The first human review milestone was P0 and P1 together. The original size estimates and proposed layouts below explain the starting points. Follow the links for the implementation as of the P4 merge (`6de6b71`).
+
+## P0 — Regression protection
+
+This summary comes from the tests added in `d820f7f`. Before moving a bank operation, establish what a successful command changes and what a failed command must leave intact.
+
+- Use the [command scenarios](../tests/unit/bank-operations.test.ts) and [expected effects by command](testing.md#bank-operation-regression-tests) to compare saved records, revisions, history and Undo eligibility.
+- Follow the [CSV retry check](../tests/browser/imports-browser.ts). A failed encrypted save leaves the preview open and the snapshot unchanged. Retrying creates the account, profile and statement row in one write.
+
+## P1 — Decompose bank and ledger operations
+
+The original [bank.ts](../src/lib/vault/bank.ts) was about 1,080 lines. Its `applyChange` function handled 16 actions. The proposal split them by responsibility, introducing a module only where it had a clear job.
+
+### Original proposal
+
+```text
+src/lib/vault/
+├── bank.ts
+└── bank/
+    ├── commands.ts
+    ├── imports.ts
+    ├── profiles.ts
+    ├── classifications.ts
+    ├── expenses.ts
+    ├── payments.ts
+    ├── receivables.ts
+    ├── conversions.ts
+    ├── reversals.ts
+    └── history.ts
+```
+
+### Extraction order and current handlers
+
+The plan called for a separate reviewable change per step. The implementation grouped related steps into four commits and kept the handlers beside `bank.ts`.
+
+| Step | Operation | Risk | Where to read it |
+| --- | --- | --- | --- |
+| 1 | Import profile management | Low | [saveImportProfile and deleteImportProfile](../src/lib/vault/bank-imports.ts) |
+| 2 | CSV import and import reversal | Low–medium | [importStatement and undoImport](../src/lib/vault/bank-imports.ts) |
+| 3 | Classification and reopening | Medium | [classifyTransaction](../src/lib/vault/bank-classifications.ts) and [reopenReview](../src/lib/vault/bank-tax-review.ts) |
+| 4 | Bulk expense confirmation | Medium | [confirmExpenses](../src/lib/vault/bank-tax-review.ts) |
+| 5 | Expense creation, editing and deletion | Medium–high | [saveExpense and deleteExpense](../src/lib/vault/bank-expenses.ts) |
+| 6 | Payment matching and unlinking | Medium–high | [linkBills and unlinkExpensePayment](../src/lib/vault/bank-expenses.ts) |
+| 7 | Invoice payment allocation | High | [allocateInvoicePayments](../src/lib/vault/bank-sales.ts) and [shared payment operations](../src/lib/vault/bank-payments.ts) |
+| 8 | Foreign currency settlement and review | High | [recordInvoiceReceipt](../src/lib/vault/bank-sales.ts) and [reviewSale](../src/lib/vault/bank-tax-review.ts) |
+| 9 | Payment reversals | High | [reverseInvoicePayment](../src/lib/vault/bank-sales.ts) |
+
+### Shared transaction boundary
+
+Keep [bankWrite](../src/lib/vault/bank.ts) responsible for [command validation](../src/lib/vault/bank-commands.ts), cloning the snapshot, coordinating [revision checks and history](../src/lib/vault/bank-ledger.ts), validating the complete result with `parseWorkspaceBackup` and deciding Undo eligibility. Handlers edit the private copy. The [vault client](../src/lib/vault/client.ts) publishes the result only after the encrypted save succeeds.
+
+Immediate Undo needs the exact validated ledger object, its revision and a token. Replacing the object with an identical copy breaks the lookup. Import reversal uses saved row IDs and survives a reload.
+
+**Completion criterion.** A developer can follow a banking operation by reading its handler and the shared transaction logic.
+
+## P2 — Simplify the bank and tax interface
+
+The original estimate for [bank-tax.tsx](../src/components/bank-tax.tsx) was about 2,180 lines. Several distinct workflows already had their own functions.
+
+### Original proposal
+
+```text
+src/components/bank/
+├── classification.tsx
+├── incoming-payment.tsx
+├── recorded-sale.tsx
+├── conversion-breakdown.tsx
+├── expense-matches.tsx
+└── allocation-review.tsx
+```
+
+### Extraction order and current components
+
+The components live directly under `src/components/`. The [preview decisions](architecture.md#finance-previews) live in `src/lib/` and can be tested independently of React.
+
+1. Extract [ConversionBreakdown](../src/components/payment-conversion.tsx).
+2. Extract [ExpenseMatches](../src/components/expense-matches.tsx).
+3. Extract [RecordedSale](../src/components/recorded-sale.tsx).
+4. Extract [Incoming](../src/components/incoming-payment.tsx).
+5. Narrow [Classification](../src/components/bank-tax.tsx) to coordinating workflows. See [DirectClassification](../src/components/direct-classification.tsx) and [bank navigation and review decisions](../src/lib/bank-workflow.ts). The [size of the chooser](codebase-review.md#p2--improve-readability-in-small-tested-steps) remains a review point.
+6. Share only equivalent calculations. [Incoming payments](../src/lib/incoming-payment.ts) and [recorded sales](../src/lib/sale-review.ts) share [conversionTerms and checkSettlement](../src/lib/payment-conversion.ts). Reviewing a saved payment also depends on its place in the instalment order.
+
+Preserve component identity where it protects unsaved input, keyboard navigation, drawer behaviour and validation timing. Check the [drawer decision table](testing.md#finance-drawer-decisions) alongside the independent validation on save and restore.
+
+**Completion criterion.** A developer can review a foreign currency payment change independently of expense matching and general transaction classification.
+
+## P3 — Simplify the expense editor
+
+The original estimate for `src/components/expense-editor.tsx` was about 1,510 lines. P2 began separating the draft logic and UI. P3 adopted the proposed layout under [src/components/expenses/](../src/components/expenses/).
+
+```text
+src/components/expenses/
+├── expense-editor.tsx
+├── expense-details.tsx
+├── expense-items.tsx
+├── expense-vat.tsx
+├── expense-assets.tsx
+├── expense-evidence.tsx
+└── expense-review.tsx
+```
+
+Keep the complete draft in [ExpenseEditor](../src/components/expenses/expense-editor.tsx). Moving state at the same time as splitting the UI would make it harder to trace a lost edit. [ExpenseDetails](../src/components/expenses/expense-details.tsx) edits the shared bill details.
+
+### Extraction order and current modules
+
+1. Extract [read-only breakdowns and review](../src/components/expenses/expense-review.tsx).
+2. Separate [receipt and evidence controls](../src/components/expenses/expense-evidence.tsx). The parent keeps the file queue alive across section changes.
+3. Extract [asset configuration](../src/components/expenses/expense-assets.tsx).
+4. Extract [VAT and reporting-period controls](../src/components/expenses/expense-vat.tsx).
+5. Separate [individual item editing](../src/components/expenses/expense-items.tsx).
+6. Isolate [draft updates](../src/lib/expense-draft.ts) such as `patchExpense`, `addExpenseItem` and `removeExpenseItem` for [independent tests](../tests/unit/expense-draft.test.ts).
+
+Use the [editor checks](testing.md#reviewing-the-drawer-and-workspace) to review mixed-item expenses, rounding and contextual fields. Hide and restore fields to check that temporary changes preserve input. Track the [manual depreciation issue](codebase-review.md#manual-depreciation-can-be-replaced) separately.
+
+**Completion criterion.** Each expense section has a clear responsibility, with consistent calculations and predictable state ownership.
+
+## P4 — Break down the workspace application
+
+[WorkspaceApp](../src/components/workspace-app.tsx) originally spanned about 2,000 lines. Start at `renderScreen` to see which [workspace screen](architecture.md#workspace-screens) receives the shared data.
+
+### Extraction order and current modules
+
+1. [Sidebar and navigation](../src/components/workspace/workspace-navigation.tsx) and [header](../src/components/workspace/workspace-header.tsx).
+2. [Report filters and date selection](../src/components/workspace/report-filters.tsx), with [view state](../src/components/workspace/use-workspace-view.ts) and [date boundaries](../src/lib/workspace-time.ts).
+3. [Client listing](../src/components/workspace/client-list.tsx).
+4. [Project listing](../src/components/workspace/project-list.tsx). Both lists use [shared directory controls](../src/components/workspace/directory.tsx).
+5. [Time-entry listing](../src/components/workspace/time-entries.tsx), [rows](../src/components/workspace/time-entry-row.tsx) and [selection](../src/components/workspace/time-selection.tsx).
+6. [Tracker and report summaries](../src/components/workspace/time-summary.tsx) and dashboard presentation. [HomeDashboard](../src/components/home-dashboard.tsx) already loaded its own totals.
+7. [Modal coordination](../src/components/workspace/workspace-dialog.tsx).
+8. [Workspace loading, refresh and mutations](../src/components/workspace/use-workspace-data.ts).
+
+Leave `refresh` and `mutate` until last because of the [confirmed stale edit across tabs](codebase-review.md#confirmed-lost-edit-in-two-tabs). Refreshing a snapshot can leave an open form holding older values. Check the [save order](architecture.md#refresh-and-save-order) and [workspace tests](testing.md#workspace-screens). The stale edit and [tracker totals after midnight](codebase-review.md#tracker-totals-after-midnight) remain separate follow-ups.
+
+**Completion criterion.** `WorkspaceApp` primarily coordinates navigation, shared state and the active workspace screen.
+
+## P5 — Organise accounting calculations
+
+### Extraction order and current modules
+
+[accounting.ts](../src/lib/accounting.ts), [accounting-2026.ts](../src/lib/accounting-2026.ts), [rules-2026.ts](../src/lib/rules-2026.ts) and [exchange.ts](../src/lib/exchange.ts) keep their public interfaces. See the [architecture decision](architecture.md#accounting-calculations) and [rule revision policy](accounting.md#tax-rule-revisions).
+
+- [x] Separate [integer rounding](../src/lib/accounting/calculations/rounding.ts) from decisions about what and when to round.
+- [x] Isolate [distribute](../src/lib/accounting/calculations/allocation.ts). Keep the 2026 split between cost and paid input VAT in [cumulativeShares](../src/lib/accounting/2026/euer.ts). [invoiceBalances](../src/lib/ledger.ts) still supplies the cumulative amount paid before each receipt.
+- [x] Keep [assetOptions and assetSchedule](../src/lib/accounting/2026/depreciation.ts) with the 2026 choices and acquisition-month rules.
+- [x] Separate [purchase review](../src/lib/accounting/2026/expenses.ts), [item amounts](../src/lib/accounting/2026/items.ts), [VAT dates](../src/lib/accounting/2026/vat.ts) and [income](../src/lib/accounting/2026/income.ts). Preserve independent [ledger validation](../src/lib/ledger-validation.ts).
+- [x] Separate [sterlingPreview and conversionFees](../src/lib/accounting/2026/currency.ts) from rate arithmetic and bank settlement.
+- [x] Trace [form mapping and totals](../src/lib/accounting/2026/forms.ts) through [summary](../src/lib/accounting/reporting.ts). Compare against the [annual scenarios](tax-year-testing.md) and [accounting regression tests](testing.md#accounting-regression-coverage).
+
+**Completion criterion.** Every existing financial scenario must produce identical amounts, dates, tax fields, pending reviews and source contributions. Compare the individual contributions even when the totals match.
+
+## P6 — Improve naming and consistency
+
+Apply these examples selectively within each refactored module. Choose names that describe what a value means at its point of use.
+
+| Existing name | Suggested clarification |
+| --- | --- |
+| `b` | `ledger` |
+| `e` | `expense` or `entry` |
+| `p` | `payment` or `project` |
+| `c` | `conversion` or `classification` |
+| `d` | `expenseDraft` |
+| `req` | `command` |
+| `before` | `previousLedger` or `amountPreviouslyPaid` |
+| `Draft` | `ExpenseDraft` |
+
+- [ ] Review names in context. Preserve persisted property names, command identifiers, historical enum values and [backup formats](backups.md).
+- [ ] Evaluate each duplication separately. Retain independent validation wherever it protects data integrity.
+
+## P7 — Review architectural abstractions
+
+Revisit the local request mechanism after the smaller modules have settled. P2 introduced [typed local operations](../src/lib/vault/local.ts). The remaining question is whether the internal HTTP-style dispatcher still earns its complexity.
+
+The current bank edit path runs in the unlocked browser.
+
+```text
+useFinance
+    ↓
+saveBankCommand
+    ↓
+workspaceRequest("/api/bank", …)
+    ↓
+writeData
+    ↓
+bankWrite
+    ↓
+applyChange
+```
+
+- [ ] Follow [useFinance](../src/components/finance-controls.tsx) through the [vault client](../src/lib/vault/client.ts), [local dispatcher](../src/lib/vault/data.ts) and [bank writer](../src/lib/vault/bank.ts).
+- [ ] Compare retaining the dispatcher with simplifying it. Account for queued operations, copying at submission time, file staging, errors, CSV responses, revision checks and [encrypted persistence](encryption.md).
+- [ ] Record the recommendation and trade-offs. Estimate any proposed implementation separately and seek approval before replacing the dispatcher.
+
+## After P7 — Review the documented bugs
+
+During P1–P7, record findings in the [codebase review](codebase-review.md) with a fictional example, the observed result and any uncertainty about the expected behaviour. If an extraction introduces a difference, stop and investigate it in that step. Keep fixes for existing defects separate.
+
+Once P7 is complete, revisit every open finding, including any added during P5–P7. Work in order of impact.
+
+- [ ] Start with the [lost edit across tabs](codebase-review.md#confirmed-lost-edit-in-two-tabs) and [financial decisions](codebase-review.md#financial-decisions). Separate reproducible data loss from cases that need a decision on VAT periods, currency support or corrections.
+- [ ] Review [bank history, classification, restored drafts and timer limits](codebase-review.md#p1--add-regression-cases-before-extending-the-affected-paths), [manual depreciation](codebase-review.md#manual-depreciation-can-be-replaced) and [tracker totals after midnight](codebase-review.md#tracker-totals-after-midnight). Check the [empty allocation input](codebase-review.md#empty-allocation-input) and remaining [order-sensitive comparisons](codebase-review.md#p2--improve-readability-in-small-tested-steps).
+- [ ] For each confirmed defect, capture the failing case, fix it in its own change and verify the expected result. Update tests that deliberately demonstrate the old behaviour. Record the outcome and link the regression test in the review.
+
+**Completion criterion.** Each finding has a verified fix, a documented reason to retain the behaviour, or an explicit follow-up identifying the decision or evidence still needed.
+
+## Refactoring rules
+
+1. Give each change one responsibility.
+2. Keep new functionality separate from refactoring.
+3. Record defects and fix them separately.
+4. Preserve financial calculations.
+5. Preserve persisted data formats.
+6. Add dependencies only for a demonstrated need.
+7. Avoid unnecessary generic frameworks or abstraction layers.
+8. Preserve meaningful comments and update documentation as code moves.
+9. Keep each change independently reversible.
+10. Stop and investigate any unexpected difference in behaviour.
+
+## Validation
+
+Run after every increment.
+
+```sh
+npm test
+npm run typecheck
+```
+
+Run before completing each phase.
+
+```sh
+npm run test:annual:browser
+npm run build
+```
+
+Run the relevant specialised [browser and integration checks](testing.md) alongside these commands. Record any differences and outstanding checks with the change.

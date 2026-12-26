@@ -1,6 +1,7 @@
 /**
- * @file Stable keys used by ledger records and backups. Labels come from i18n.ts. The
- * tax-year mappings in rules-2026.ts depend on IDs, so keep retired keys readable.
+ * @file Stable keys used by ledger records and backups. Labels come from i18n.ts.
+ * The mappings in accounting/2026/rules.ts depend on IDs, so keep retired keys
+ * readable.
  */
 
 import type { Message } from "./i18n";
