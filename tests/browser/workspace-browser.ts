@@ -1,5 +1,5 @@
 /**
- * @file Exercise Tracker layout, reports and competing client edits
+ * @file Exercise loading, Tracker layout, reports and competing client edits
  * using the disposable store in timer-browser.ts. Run with WORKSPACE_TEST=1.
  */
 
@@ -58,6 +58,32 @@ async function checkTrackerWidth(page: Page) {
     );
     assert.equal(layout.overflow, false, `Tracker overflow at ${width}px`);
   }
+}
+
+/** Hold the first Bank read so the loading check is independent of network speed. */
+async function checkWorkspaceRetry(page: Page, locale: Locale) {
+  const t = translator(locale);
+  const main = page.getByRole("main");
+  const loading = main.getByText(t("Loading workspace…"), { exact: true });
+  const error = "Could not load your workspace.";
+  const failure = Promise.withResolvers<void>();
+  await page.route("**/api/vault", async (route) => {
+    await failure.promise;
+    await route.fulfill({ status: 503, json: { error } });
+  });
+  try {
+    await goToSection(page, "/bank");
+    await loading.waitFor();
+  } finally {
+    failure.resolve();
+  }
+  await main.getByRole("alert").filter({ hasText: t(error) }).waitFor();
+  assert.equal(await loading.count(), 0);
+
+  await page.unroute("**/api/vault");
+  await page.getByRole("button", { name: t("Refresh workspace") }).click();
+  await main.getByRole("heading", { name: t("Bookkeeping") }).waitFor();
+  assert.equal(await loading.count(), 0);
 }
 
 async function checkReports(page: Page, locale: Locale) {
@@ -222,4 +248,5 @@ export async function checkWorkspace(
   assert.equal(client.name, "Home");
   assert.equal(current().revision, initial.revision + 3);
   await other.close();
+  await checkWorkspaceRetry(page, locale);
 }

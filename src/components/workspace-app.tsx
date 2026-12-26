@@ -38,6 +38,7 @@ import {
   WorkspaceDialogs,
 } from "./workspace/workspace-dialog";
 import { WorkspaceHeader } from "./workspace/workspace-header";
+import { WorkspaceLoading } from "./workspace/workspace-loading";
 import {
   WorkspaceHeading,
   WorkspaceSidebar,
@@ -97,7 +98,7 @@ export function WorkspaceApp({
   const directory = tab === "projects" || tab === "clients";
 
   function renderScreen() {
-    const pending = <p role="status">{t("Loading workspace…")}</p>;
+    const pending = loading && !error ? <WorkspaceLoading /> : null;
     switch (tab) {
       case "home":
         return (
@@ -180,7 +181,7 @@ export function WorkspaceApp({
           </>
         );
       case "reports":
-        if (!data) return error ? null : pending;
+        if (!data) return pending;
         return (
           <>
             <ReportFilters
@@ -202,7 +203,7 @@ export function WorkspaceApp({
         );
       case "clients":
       case "projects":
-        if (!data) return error ? null : pending;
+        if (!data) return pending;
         return (
           <Directory
             tab={tab}
