@@ -2361,13 +2361,10 @@ label,
   margin-top: 32px;
 }
 
-.home-dashboard,
-.main-content:has(> .entry-composer) > * {
+.home-dashboard {
   width: 100%;
   max-width: 1200px;
   margin-inline: auto;
-}
-.home-dashboard {
   display: flex;
   flex-direction: column;
   gap: 26px;

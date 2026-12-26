@@ -109,7 +109,7 @@ Run these checks before and after changes to [the workspace](architecture.md#wor
 | Command | What to check |
 | --- | --- |
 | `node --import tsx tests/unit/workspace-time.test.ts` | Monday and month boundaries, 23- and 25-hour days, local query fields and eligibility after a selected row changes. |
-| `WORKSPACE_TEST=1 node --import tsx tests/browser/timer-browser.ts` | [Report and client scenarios](../tests/browser/workspace-browser.ts) in English and German. Select across pages, export a full day and retry a refused bulk update. Two tabs compare a rejected write with a [known lost edit](codebase-review.md#confirmed-lost-edit-in-two-tabs) after refresh. Update the old-name assertion when fixing that issue. |
+| `WORKSPACE_TEST=1 node --import tsx tests/browser/timer-browser.ts` | [Workspace scenarios](../tests/browser/workspace-browser.ts) in English and German. Check that the time bar and entry groups fill the padded workspace up to its standard 1,640 px limit. Select across pages, export a full day and retry a refused bulk update. Two tabs compare a rejected write with a [known lost edit](codebase-review.md#confirmed-lost-edit-in-two-tabs) after refresh. Update the old-name assertion when fixing that issue. |
 | `node --import tsx tests/browser/invoice-browser.ts` | [Invoice staging](../tests/browser/invoice-browser.ts) starts from Tracker on English desktop and the Reports tab on German mobile. Both paths continue through issuing and PDF download. |
 | `BANK_TEST_MATRIX=1 BANK_TEST_PROJECTS=1 node --import tsx tests/browser/bank-browser.ts` | [Project filters](../tests/browser/projects-browser.ts), archive visibility, defaults for new projects and reselecting navigation badges in both languages on desktop and mobile. |
 
