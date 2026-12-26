@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright-core";
 import { switchLanguage } from "./language-browser";
+import { goToSection } from "./workspace-navigation";
 import { exampleBackup } from "../fixtures/workspace-backup";
 import { translator } from "../../src/lib/i18n";
 
@@ -111,14 +112,8 @@ async function main() {
       await fits();
       await button(t("Save billing defaults")).click();
       await page.getByText(t("Changes saved"), { exact: true }).waitFor();
-      const menu = button(t("Open navigation"));
-      if (await menu.isVisible()) await menu.click();
-      const path = locale === "en" ? "/tracker" : "/reports";
-      await page
-        .locator('a[href="' + path + '"]')
-        .first()
-        .click();
-      await page.waitForURL("**" + path);
+      // Exercise both ways to stage time. Reports is a tab under Time.
+      await goToSection(page, locale === "en" ? "/tracker" : "/reports");
       await page
         .getByLabel(
           t("Select {description}", { description: "Saved description" }),

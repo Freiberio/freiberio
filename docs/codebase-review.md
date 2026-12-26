@@ -17,7 +17,9 @@ Reviewed 25 December 2026 against the development version with payload format 8 
 
 [ClientForm](../src/components/forms.tsx) submits every field from the older dialog. Refresh has already loaded revision 2, so the conditional write succeeds. [save-client](../src/lib/vault/workspace.ts) has no check against the client originally opened.
 
-**First follow-up** — Add a two-tab regression test with and without background refresh. Preserve both changes or surface an explicit conflict while retaining unsaved input. Compare [draft version checks](../src/lib/vault/invoices.ts) and [transport conflicts](../tests/unit/vault-client.test.ts). Check project, profile and time forms for the same pattern.
+**Regression coverage added 26 December 2026.** The [two-tab scenario](testing.md#workspace-screens) runs the app against an intercepted encrypted store. With the old snapshot, the first save gets a conflict and the notes stay open. After a second rename and background refresh, the list updates, the open form keeps its old name and submitting it overwrites the rename. Both outcomes were reproduced before and after the workspace split.
+
+**First follow-up** — Preserve both changes or surface an explicit conflict while retaining unsaved input. Update the [current behaviour assertion](../tests/browser/workspace-browser.ts) with the fix. Compare [draft version checks](../src/lib/vault/invoices.ts) and [transport conflicts](../tests/unit/vault-client.test.ts). Check project, profile and time forms for the same pattern.
 
 ### Financial decisions
 
@@ -71,6 +73,16 @@ Reviewed again on 26 December 2026. The [drawer decision table](testing.md#finan
 ## P3 · Simplify the expense editor
 
 The [expense sections](architecture.md#expense-editor) share a single parent draft. [Draft and drawer checks](testing.md#reviewing-the-drawer-and-workspace) cover rounding, mixed VAT, evidence and temporary field visibility. The [manual depreciation finding](#manual-depreciation-can-be-replaced) remains open.
+
+## P4 · Break down the workspace application
+
+[WorkspaceApp](../src/components/workspace-app.tsx) routes the active screen and shares state across [the workspace components](architecture.md#workspace-screens). The [two-tab issue](#confirmed-lost-edit-in-two-tabs) remains open.
+
+### Tracker totals after midnight
+
+Reproduced before and after the split with a simulated Berlin clock and fictional data. Open Tracker on 1 December 2026 at 23:59 with two hours of completed time. Advance to 00:01 on 2 December and refresh from the header. Today still shows two hours. [useWorkspaceView](../src/components/workspace/use-workspace-view.ts) caches the start of the day and Monday until the page, filters or section change. [The clock](../src/components/workspace/use-workspace-clock.ts) advances independently.
+
+**Follow-up** — Recompute boundaries on date rollover. Test a Monday transition, returning to a sleeping tab and daylight saving changes.
 
 ## Remaining documentation gaps
 
