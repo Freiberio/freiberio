@@ -150,10 +150,8 @@ export function lockVault(broadcast = true) {
 }
 
 /**
- * Install a caller-verified key, envelope and decrypted backup. Retire file
- * operations. An old request fails its next stillOpen check, but waiting
- * requests select their session when they start.
- * See docs/codebase-review.md#queued-edits-across-a-lock.
+ * Install a caller-verified key, envelope and decrypted backup. Even unlocking
+ * the same workspace with the same key starts a new generation of requests.
  */
 export function openVault(
   owner: string,
@@ -192,9 +190,10 @@ export function downloadFile(
 /**
  * Send an actual uncached HTTP request to the server. Keep decrypted business
  * requests in workspaceRequest.
- * @throws DataError for a failed JSON response. A 401 also locks the workspace.
+ * @throws DataError for a failed JSON response. Only a current 401 can lock the tab.
  */
 export async function serverJson(path: string, options: RequestInit = {}) {
+  const epoch = generation;
   const response = await fetch(path, {
     ...options,
     cache: "no-store",
@@ -202,6 +201,9 @@ export async function serverJson(path: string, options: RequestInit = {}) {
   });
   const result = await response.json();
   if (!response.ok) {
+    // A delayed 401 must not lock a new session or redirect it to sign-in.
+    // A retired conflict must not trigger a refresh in that session either.
+    if (epoch !== generation) throw new DataError(lockedMessage, 423);
     if (response.status === 401) lockVault();
     throw new DataError(
       typeof result.error === "string" ? result.error : saveMessage,
@@ -212,20 +214,22 @@ export async function serverJson(path: string, options: RequestInit = {}) {
 }
 
 /**
- * Reads can replace the snapshot during refresh, so queue them with edits. Keep a
- * failure local to its caller and let the next operation proceed.
+ * Reads can replace the snapshot during refresh, so queue them with edits.
+ * Capture the generation at submission without retaining a key or snapshot.
+ * Each caller checks it inside its own error boundary before starting work.
  */
-function sequential<T>(work: () => Promise<T>): Promise<T> {
-  const next = queue.then(work, work);
+function sequential<T>(work: (epoch: number) => Promise<T>): Promise<T> {
+  const epoch = generation;
+  const next = queue.then(() => work(epoch));
   queue = next.catch(() => {});
   return next;
 }
 
 /**
- * Require an open tab session for local operations. A locked tab raises a 423 error.
+ * Reject a locked tab or a queued request from an earlier unlock.
  */
-function current() {
-  if (!session) throw new DataError(lockedMessage, 423);
+function current(epoch = generation) {
+  if (!session || epoch !== generation) throw new DataError(lockedMessage, 423);
   return session;
 }
 
@@ -405,11 +409,10 @@ export async function workspaceRequest(
   path: string,
   options: RequestInit & { receipts?: File[] } = {},
 ): Promise<Response> {
-  return sequential(async () => {
+  return sequential(async (epoch) => {
     try {
       options.signal?.throwIfAborted();
-      const original = current(),
-        epoch = generation;
+      const original = current(epoch);
       const url = new URL(path, "https://workspace.invalid");
       const locale: Locale =
         typeof document !== "undefined" &&
@@ -511,9 +514,8 @@ export async function workspaceRequest(
  * reuses the saved revision without advancing or publishing it.
  */
 export async function encryptedBackup() {
-  return sequential(async () => {
-    const original = current(),
-      epoch = generation;
+  return sequential(async (epoch) => {
+    const original = current(epoch);
     await refresh(original, epoch);
     const objects = await exportObjects(
       original.key,
@@ -523,13 +525,15 @@ export async function encryptedBackup() {
       operations.signal,
     );
     stillOpen(original, epoch);
+    const envelope = await encryptWorkspace(
+      original.key,
+      { ...original.backup, exportedAt: new Date().toISOString() },
+      original.envelope,
+    );
+    stillOpen(original, epoch);
     return {
       objects,
-      envelope: await encryptWorkspace(
-        original.key,
-        { ...original.backup, exportedAt: new Date().toISOString() },
-        original.envelope,
-      ),
+      envelope,
       revision: String(original.envelope.revision),
     };
   });

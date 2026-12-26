@@ -220,6 +220,70 @@ async function checkProfileConflict(page: Page, other: Page, locale: Locale) {
   await goToSection(page, "/clients");
 }
 
+/** Hold one read across a lock. Let the independent unlock request through. */
+async function checkQueuedEdit(
+  page: Page,
+  other: Page,
+  locale: Locale,
+  secret: string,
+  current: () => VaultEnvelope,
+) {
+  const t = translator(locale);
+  const edit = page.getByRole("button", {
+    name: t("Edit client {name}", { name: "Third studio" }),
+    exact: true,
+  });
+  const name = page.locator('dialog input[name="name"]');
+  const save = page
+    .getByRole("dialog")
+    .getByRole("button", { name: t("Save changes"), exact: true });
+  await edit.click();
+  await name.fill("Queued studio");
+  const before = current().revision;
+  const release = Promise.withResolvers<void>();
+  let held = false;
+  let writes = 0;
+  await page.route("**/api/vault", async (route) => {
+    if (route.request().method() === "PUT") writes++;
+    else if (!held) {
+      held = true;
+      await release.promise;
+    }
+    await route.fallback();
+  });
+  try {
+    try {
+      const requested = page.waitForRequest("**/api/vault");
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await requested;
+      await save.click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: t("Saving…") })
+        .waitFor();
+      await other
+        .getByRole("button", { name: t("Lock workspace"), exact: true })
+        .click();
+      await unlock(page, locale, secret);
+      assert.equal(writes, 0);
+    } finally {
+      release.resolve();
+    }
+    // Rendering the directory requires a read behind the retired command.
+    await page.locator(".client-card h2").first().waitFor();
+    assert.equal(writes, 0);
+    assert.equal(current().revision, before);
+    await edit.click();
+    await name.fill("Fresh studio");
+    await save.click();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.equal(writes, 1);
+    assert.equal(current().revision, before + 1);
+  } finally {
+    await page.unroute("**/api/vault");
+  }
+}
+
 /** Protect both an old envelope and an old form on a refreshed envelope. */
 export async function checkWorkspace(
   page: Page,
@@ -333,6 +397,8 @@ export async function checkWorkspace(
   const profile = (await read()).businessProfile!;
   assert.equal(profile.city, "Second city");
   assert.equal(profile.paymentTermsDays, 28);
+  await checkQueuedEdit(page, other, locale, secret, current);
+  assert.equal((await read()).clients[0].name, "Fresh studio");
   await other.close();
   await checkWorkspaceRetry(page, locale);
 }

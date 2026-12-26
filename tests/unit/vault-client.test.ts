@@ -12,6 +12,7 @@ import {
   decryptWorkspace,
 } from "../../src/lib/vault/crypto";
 import {
+  encryptedBackup,
   openVault,
   lockVault,
   isUnlocked,
@@ -64,6 +65,128 @@ test("a form queued behind a refresh cannot overwrite the refreshed record", asy
   assert.equal((await refresh).status, 200);
   assert.equal((await edit).status, 409);
   assert.deepEqual(requests, ["GET"]);
+});
+
+for (const status of [200, 401]) {
+  test(`a delayed ${status} and queued operations stay in the old unlock session`, async (t) => {
+    const owner = "reopened";
+    const key = await importRecoveryKey(generateRecoveryKey());
+    const data = exampleBackup();
+    const envelope = await encryptWorkspace(key, data, {
+      workspaceId: owner,
+      keyId: crypto.randomUUID(),
+      revision: 1,
+    });
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const requests: string[] = [];
+    t.mock.method(
+      globalThis,
+      "fetch",
+      async (path: string, init: RequestInit) => {
+        requests.push((init.method ?? "GET") + " " + path);
+        if (requests.length === 1) {
+          started.resolve();
+          await release.promise;
+          if (status === 401)
+            return Response.json({ error: "Please sign in." }, { status });
+        }
+        return Response.json({ envelope });
+      },
+    );
+    openVault(owner, key, envelope, data);
+    t.after(() => lockVault(false));
+    const read = readLocal("workspace");
+    await started.promise;
+    const create = (name: string) =>
+      writeLocal("workspace", { action: "save-client", name });
+    const edit = create("Queued before lock");
+    const exportResult = assert.rejects(encryptedBackup(), { status: 423 });
+    const file = new File(
+      ["%PDF-1.6\nFictional attachment\n"],
+      "fictional.pdf",
+    );
+    const attachment = saveBankCommand(
+      {
+        action: "expense",
+        revision: 0,
+        expense: newExpense("REGULAR", "2026-03-20", 10000),
+        assets: [],
+        payments: [],
+        confirm: "review",
+        documents: [],
+      },
+      [file],
+    );
+    lockVault(false);
+    const locked = create("Submitted while locked");
+    openVault(owner, key, envelope, await decryptWorkspace(key, envelope));
+    release.resolve();
+
+    const [old, queued, duringLock, receipt] = await Promise.all([
+      read,
+      edit,
+      locked,
+      attachment,
+      exportResult,
+    ]);
+    assert.equal(old.status, 423);
+    assert.equal(queued.status, 423);
+    assert.equal(duringLock.status, 423);
+    assert.ok(!receipt.ok && receipt.status === 423);
+    assert.deepEqual(requests, ["GET /api/vault"]);
+    assert.ok(isUnlocked(owner));
+    assert.equal((await create("Fresh edit")).status, 200);
+    assert.deepEqual(requests, ["GET /api/vault", "PUT /api/vault"]);
+  });
+}
+
+test("a PUT already sent may commit after locking, but cannot publish in a reopened session", async (t) => {
+  const owner = "pending-save";
+  const key = await importRecoveryKey(generateRecoveryKey());
+  const data = exampleBackup();
+  let stored = await encryptWorkspace(key, data, {
+    workspaceId: owner,
+    keyId: crypto.randomUUID(),
+    revision: 1,
+  });
+  const sent = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const revisions: number[] = [];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (_path: string, init: RequestInit) => {
+      if (init.method !== "PUT") return Response.json({ envelope: stored });
+      const body = JSON.parse(String(init.body));
+      revisions.push(body.expectedRevision);
+      sent.resolve();
+      await release.promise;
+      if (body.expectedRevision !== stored.revision)
+        return Response.json({ error: "Conflict" }, { status: 409 });
+      stored = body.envelope;
+      return Response.json({ ok: true });
+    },
+  );
+  t.after(() => lockVault(false));
+  openVault(owner, key, stored, data);
+  const create = (name: string) =>
+    writeLocal("workspace", { action: "save-client", name });
+  const pending = create("Already sent");
+  await sent.promise;
+  lockVault(false);
+  openVault(owner, key, stored, await decryptWorkspace(key, stored));
+  release.resolve();
+  assert.equal((await pending).status, 423);
+  assert.equal(stored.revision, 2);
+
+  // The new tab session still holds revision one until it reads the server.
+  assert.equal((await create("After reopening")).status, 409);
+  assert.deepEqual(revisions, [1, 1]);
+  const refreshed = await (await readLocal("workspace")).json();
+  assert.equal(refreshed.clients[0].name, "Already sent");
+  assert.equal((await create("After reopening")).status, 200);
+  assert.deepEqual(revisions, [1, 1, 2]);
 });
 
 test("browser transport only sends ciphertext, serializes writes, rejects stale saves and clears access on lock", async () => {

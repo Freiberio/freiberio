@@ -18,17 +18,11 @@ The same check protects project and time-entry edits, entry deletion, a running 
 
 ### Queued edits across a lock
 
-**A submitted edit can start after the workspace locks and reopens.** Reproduced during [P7](architecture.md#local-dispatch-decision) at `15741e3` on local DDEV. Two tabs shared one isolated Brave context so B’s lock signal reached A. The check used one fictional account and an in-memory encrypted store like the [timer browser fixture](../tests/browser/timer-browser.ts).
+**P0.2 · Fixed 26 December 2026.** During P7 at `15741e3`, a focus read in tab A was delayed while a rename waited behind it. Tab B locked both tabs. After A unlocked the same workspace, releasing the old read let the queued edit use the new session and advance the revision. A separate mocked 401 from an earlier read could lock the reopened workspace.
 
-1. Open Clients in both tabs at envelope revision 1. In A rename Home to Queued studio. Delay one focus-triggered `GET /api/vault` in A, allowing subsequent unlock requests through. Click **Save changes**. The edit waits behind the read.
-2. Lock the workspace from B. A returns to the unlock screen. Unlock A with the same key while the first read is still held. No PUT has been sent.
-3. Release the old read. The new session sends one PUT and displays Queued studio. The decrypted fixture contains the rename at revision 2.
+[The vault client](../src/lib/vault/client.ts) now binds work to the unlock generation at submission. [The browser scenario](../tests/browser/workspace-browser.ts) verifies zero PUTs from the queued rename and one from a new edit. [Transport tests](../tests/unit/vault-client.test.ts) cover delayed success and 401 responses, a command submitted while locked, an attachment and an encrypted export. A 401 for the active session still locks it.
 
-[writeLocal](../src/lib/vault/local.ts) copies the command before queuing. [workspaceRequest](../src/lib/vault/client.ts) calls `current()` and reads `generation` only when its turn starts. `stillOpen` rejects the old read, then the queued edit takes the reopened session.
-
-**Mocked client checks.** Keeping the vault locked returned 423 for both operations and sent no PUT. In a separate run, a delayed 401 from the old read locked the reopened session because `serverJson` calls `lockVault` before `refresh` can check the session. The 401 case has no browser reproduction.
-
-**Follow-up** — Define whether a lock should cancel every operation that has yet to start. Prefer binding work to the submitting session and rejecting retired work before any upload or save. Check the effect of a late 401 separately. Extend [vault-client tests](../tests/unit/vault-client.test.ts) and the [workspace browser scenario](../tests/browser/workspace-browser.ts) with the held read, same-owner reopen and a fresh edit that must still succeed. Keep the [already sent PUT](#ownership-recovery-and-deployment) case separate.
+A lock cannot retract a PUT already sent. [Checking uncertain outcomes](#ownership-recovery-and-deployment) remains separate work.
 
 ### Financial decisions
 
@@ -113,7 +107,7 @@ The [finance previews](architecture.md#finance-previews) repeat some checks for 
 
 ## P7 · Review local dispatch
 
-The [architecture review](architecture.md#local-dispatch-decision) recommends retaining the dispatcher. Prioritise the [queued edit across a lock](#queued-edits-across-a-lock) independently of any interface changes.
+The [architecture review](architecture.md#local-dispatch-decision) recommends retaining the dispatcher. The [queue fix](#queued-edits-across-a-lock) preserves the local request interface.
 
 **The command and its files have different lifetimes.** In an in-memory check, [saveBankCommand](../src/lib/vault/local.ts) received a fictional expense and one PDF. Changing the supplier and emptying the same file array immediately after submission saved the original supplier with no attachment. The command had already been serialized. File staging read the array later. The [expense editor](../src/components/expenses/expense-evidence.tsx) replaces its array and [incoming payments](../src/components/incoming-payment.tsx) create a fresh one. No dropped attachment was reproduced through either UI. Before adding another caller, decide whether to copy the list on submission and cover that choice in [vault-client tests](../tests/unit/vault-client.test.ts).
 

@@ -38,7 +38,7 @@ Read `readStatus`, `enable` and `unlock` in [encryption-gate.tsx](../src/compone
 
 Read [crypto tests](../tests/unit/vault-crypto.test.ts) and [transport tests](../tests/unit/vault-client.test.ts). Compare a rejected PUT with the [two-tab regression](codebase-review.md#confirmed-lost-edit-in-two-tabs). Find the refresh between opening and submitting the form. Why can [checkForm](../src/lib/vault/form-conflicts.ts) reject an edit without a PUT? Skim [setup tests](../tests/unit/vault-setup.test.ts) for malformed status and key verification.
 
-Use the [local dispatch decision](architecture.md#local-dispatch-decision) to trace a second case. Pause a read, queue a client edit and follow the [lock and reopen example](codebase-review.md#queued-edits-across-a-lock). Find where `writeLocal` copies the fields and where `workspaceRequest` selects the session. Which step runs before `queue.then` calls the waiting operation?
+Use the [local dispatch decision](architecture.md#local-dispatch-decision) to trace a second case. Pause a read, queue a client edit and follow the [lock and reopen example](codebase-review.md#queued-edits-across-a-lock). Follow `writeLocal` → `sequential` → `current(epoch)` in [the vault client](../src/lib/vault/client.ts). Identify what the queue captures before it waits. Compare a 401 for a retired session with a current 401 in `serverJson`.
 
 - [ ] Locate the origin, owner, key and revision checks. Distinguish an empty workspace, a failed read, a rejected save and a lost response.
 

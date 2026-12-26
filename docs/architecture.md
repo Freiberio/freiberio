@@ -89,7 +89,8 @@ sequenceDiagram
   participant S as Vault handler
   participant DB as MySQL
   UI->>C: writeLocal or saveBankCommand
-  C->>C: Check original form values after waiting in the queue
+  C->>C: Capture unlock generation, wait for queue
+  C->>C: Check generation and any original form values
   C->>D: writeData on current snapshot
   D-->>C: Validated candidate and result
   C->>C: Encrypt for revision N + 1
@@ -100,7 +101,7 @@ sequenceDiagram
     C-->>UI: Error, candidate unpublished
   else Commit acknowledged
     S-->>C: OK
-    C->>C: Check tab is still unlocked, publish
+    C->>C: Check same unlock generation, publish
     C-->>UI: Local result
     UI->>C: readLocal
     C->>S: GET /api/vault
@@ -117,7 +118,7 @@ The diagram shows an ordinary edit. [workspaceRequest](../src/lib/vault/client.t
 
 | Guard | Scope |
 | --- | --- |
-| `sequential`, `stillOpen` | Local reads, edits and encrypted exports share a per-tab queue. Session checks start when an operation runs. [Waiting work can survive a lock and reopen](codebase-review.md#queued-edits-across-a-lock). A PUT already sent may still commit. Reload and verify an uncertain outcome. |
+| `sequential`, `current`, `stillOpen` | Each local request or encrypted export joins the queue with its unlock generation. A [retired request](codebase-review.md#queued-edits-across-a-lock) cannot start in a later session. A PUT already sent may still commit. Check the saved record before retrying. |
 | [Original form values](#refresh-and-save-order) | Compare the fields at opening with the current snapshot before applying a form edit. Unrelated records can change without invalidating the edit. |
 | Draft `version`, entry `updatedAt`, ledger `revision` | Detect stale edits within the decrypted graph. These checks vary by command. An invoice adjustment also advances the ledger revision. |
 | Envelope `revision` | [PUT](../src/app/api/vault/route.ts) checks the workspace, next revision and current key ID on normal saves. A database transaction admits one writer per revision across devices. No merge or offline queue. |
@@ -138,7 +139,7 @@ The gate subscribes with `useSyncExternalStore`. The unlocked session normally s
 | **Edits and revisions** | Ordinary edits use the in-memory snapshot. `writeData` clones it for workspace, invoice and profile edits. Bank owns its clone because [Undo](../tests/unit/bank-operations.test.ts) requires the exact validated ledger. [beginBankChange](../src/lib/vault/bank-ledger.ts) checks the submitted ledger revision when present. The separate [conditional PUT](../src/app/api/vault/route.ts) protects the envelope revision. An [open form](#refresh-and-save-order) also needs a check against the fields that the user saw. |
 | **Originals** | The [file array travels by reference](codebase-review.md#p7--review-local-dispatch). `stageOriginals` reuses known digests and [uploads](../src/lib/vault/receipts.ts) new encrypted originals before bank command validation. Only the successful envelope PUT activates pending IDs. |
 | **Backups** | The [backup screen](../src/components/workspace-backups.tsx) uses `readLocal("backups")` for plaintext and `encryptedBackup()` for encrypted export. The client handles both outside `readData`. Unlocked restore refreshes first, checks the downloaded revision and [issued history](../tests/unit/invoice-issue.test.ts), then reuploads originals and replaces the inventory with the snapshot. See [backup procedures](backups.md#restore-while-unlocked). |
-| **Errors and cancellation** | `workspaceRequest` rethrows a DOM `AbortError`. It preserves `DataError` status and returns 400 for other errors, using the first Zod issue for validation. A JSON 401 from `serverJson` locks the tab. Preserve 409 for conflicts and 423 for a locked vault. A missing PUT acknowledgement can leave the outcome unknown even when the caller sees an error. |
+| **Errors and cancellation** | `workspaceRequest` rethrows a DOM `AbortError`. It preserves `DataError` status and returns 400 for other errors, using the first Zod issue for validation. A JSON 401 from `serverJson` locks the tab only if the request belongs to the current generation. Preserve 409 for conflicts and 423 for a locked vault. A missing PUT acknowledgement can leave the outcome unknown even when the caller sees an error. |
 
 **Options if revisited.** These are separate planning estimates in developer days including tests and review. They exclude fixes for existing defects.
 
@@ -150,7 +151,7 @@ The gate subscribes with `useSyncExternalStore`. The unlocked session normally s
 
 In a full replacement, `saveBankCommand` could enqueue a bank operation that calls `bankWrite` directly after staging. That would remove URL parsing and the local response conversion. The vault client would still have to own the queue, copies, session checks and encrypted save. Calling `bankWrite` from a form would only produce an unpublished candidate.
 
-Seek approval before a migration. Start with the single read only if a result mismatch or recurring maintenance cost justifies it. Compare cancellation, session expiry, returned data and network traffic. Keep each subsequent area independently reversible. Changing the dispatcher alone would leave the [queued edit issue](codebase-review.md#queued-edits-across-a-lock) intact.
+Seek approval before a migration. Start with the single read only if a result mismatch or recurring maintenance cost justifies it. Compare cancellation, session expiry, returned data and network traffic. Keep each subsequent area independently reversible. Retain the [queue regression tests](codebase-review.md#queued-edits-across-a-lock) across any interface change.
 
 ## Workspace screens
 
