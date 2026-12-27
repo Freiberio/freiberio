@@ -147,9 +147,9 @@ The [accounting modules](architecture.md#accounting-calculations) keep the same 
 
 ### Empty allocation input
 
-Reproduced before and after extraction on 26 December 2026. Calling [distribute](../src/lib/accounting/calculations/allocation.ts) with `([], 1)` returns `[1]` because the recursive base case treats an empty range as one line. No affected worksheet was found. [invoicePreview](../src/lib/accounting/2026/income.ts) rejects an empty invoice, [saved expenses](../src/lib/ledger.ts) require an item and [cumulativeShares](../src/lib/accounting/2026/euer.ts) maps over the original items, so it returns `[]` for that input.
+**P1.6 · Fixed 27 December 2026.** [distribute](../src/lib/accounting/calculations/allocation.ts) treated an empty range as one line. With no items it returned `[0]` for zero paid and `[1]` for one cent. Mapping the result back to the original items in `cumulativeShares` hid the extra share. No affected worksheet was found.
 
-**Follow-up** — Before reusing the helper with potentially empty inputs, decide whether to reject them or return no shares. Cover zero and positive payments separately in the [allocation tests](../tests/unit/accounting-arithmetic.test.ts).
+[Allocation tests](../tests/unit/accounting-arithmetic.test.ts) require one share per item and all paid cents accounted for. Zero paid with no items gives `[]`. A nonzero amount with no items raises `RangeError`. The [purchase](../tests/unit/accounting.test.ts) and [invoice](../tests/unit/receivables.test.ts) previews already withhold postings for empty records before calling the helper.
 
 ## P6 · Naming and consistency
 

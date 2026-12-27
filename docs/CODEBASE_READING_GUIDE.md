@@ -70,7 +70,7 @@ Compare [initialBankTask, bankNavigation and classificationReview](../src/lib/ba
 
 ### 7. Check currency and purchases · 40 min
 
-Follow [GBP settlement](#3-convert-gbp-to-eur) and [expense entry](#4-record-an-expense). Start with [ratio](../src/lib/accounting/calculations/rounding.ts) and [distribute](../src/lib/accounting/calculations/allocation.ts) alongside [their tests](../tests/unit/accounting-arithmetic.test.ts). Trace one split from [impact](../src/lib/accounting/2026/items.ts) through [cumulativeShares](../src/lib/accounting/2026/euer.ts). Compare an ordinary purchase with [assetDeduction](../src/lib/accounting/2026/depreciation.ts) and the residual balances in [accounting.test.ts](../tests/unit/accounting.test.ts).
+Follow [GBP settlement](#3-convert-gbp-to-eur) and [expense entry](#4-record-an-expense). Start with [ratio](../src/lib/accounting/calculations/rounding.ts) and [distribute](../src/lib/accounting/calculations/allocation.ts) alongside [their tests](../tests/unit/accounting-arithmetic.test.ts). Check why the empty list behaves differently for zero paid and one cent. Trace one split from [impact](../src/lib/accounting/2026/items.ts) through [cumulativeShares](../src/lib/accounting/2026/euer.ts). Compare an ordinary purchase with [assetDeduction](../src/lib/accounting/2026/depreciation.ts) and the residual balances in [accounting.test.ts](../tests/unit/accounting.test.ts).
 
 Compare [exchange.ts](../src/lib/exchange.ts) with [foreignSalePreview](../src/lib/accounting/2026/currency.ts). Use [conversion tests](../tests/unit/payment-conversion.test.ts) for the bank amount and [sterling tests](../tests/unit/sterling.test.ts) for the dated tax amounts.
 

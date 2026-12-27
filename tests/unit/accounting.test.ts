@@ -1037,6 +1037,18 @@ test("each 9.99 instalment of 19.98 reconciles and VAT still follows receipt", (
   );
 });
 
+test("an empty bill stays in review before any instalment can be allocated", () => {
+  const draft = example();
+  draft.expense.items = [];
+  const preview = expensePreview(draft);
+  assert.ok(preview.reasons.includes("Check the supplier and item total."));
+  assert.deepEqual(preview.entries, []);
+  assert.throws(() => writeData(start(), "/api/bank", save(draft)));
+
+  assert.deepEqual(cumulativeShares([], 0), []);
+  assert.throws(() => cumulativeShares([], 1), RangeError);
+});
+
 test("every cent is assigned once across mixed rates, business shares, assets and reverse charge", () => {
   const items = (
     [

@@ -20,6 +20,16 @@ test("integer ratios distinguish an exact half from a fraction just below it", (
   assert.throws(() => ratio(1, 1, 0));
 });
 
+test("zero paid returns one zero per item and no shares for an empty list", () => {
+  assert.deepEqual(distribute([], 0), []);
+  assert.deepEqual(distribute([{ gross: 1 }], 0), [0]);
+  assert.deepEqual(distribute([{ gross: 1 }], 1), [1]);
+});
+
+test("a nonzero payment needs at least one item to receive it", () => {
+  assert.throws(() => distribute([], 1), RangeError);
+});
+
 test("odd groups split by weight before the half-up tie within the last pair", () => {
   const lines = [{ gross: 1 }, { gross: 1 }, { gross: 1 }];
   assert.deepEqual(distribute(lines, 1), [0, 1, 0]);

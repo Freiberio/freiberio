@@ -95,6 +95,8 @@ The [instalment test](../tests/unit/accounting.test.ts) uses a fictional €19.9
 | Second payment | €8.39 | €1.60 | €9.99 |
 | Final invoice | €16.79 | €3.19 | €19.98 |
 
+Each cent needs an item to receive it. A [bill with no items](codebase-review.md#empty-allocation-input) stays in review and contributes nothing to the preview.
+
 ### Choosing a category
 
 Bank and Expenses share the expense category browser. Search in English or German, use the arrows and Enter to choose, or open a group and return with **All groups**. Escape returns focus to the edited item without changing the draft. Supplier matches, recently saved categories and frequently used categories come from the current unlocked workspace. Selecting one changes the item and leaves tax confirmation to you.

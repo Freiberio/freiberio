@@ -220,6 +220,7 @@ The reliability and data integrity phase follows P7. The numbers below refer to 
   - [x] **P1.3** — Preserve [stopped timers](codebase-review.md#editing-a-stopped-timer) on edits with unchanged times. Check manual and storage limits, repeated clock hours and when future-ending work can be invoiced.
   - [x] **P1.4** — Refresh [Tracker totals](codebase-review.md#tracker-totals-after-midnight) at local midnight and on return to the tab, including a new week and clock changes.
   - [x] **P1.5** — Capture [queued receipt selections](codebase-review.md#p7--review-local-dispatch) at submission for expenses and external sales. Keep file validation and uploads inside the submitting session.
+  - [x] **P1.6** — Handle [empty allocations](codebase-review.md#empty-allocation-input) without inventing a line or silently losing a payment.
 - [ ] For each confirmed defect, capture the failing case, fix it in its own change and verify the expected result. Update tests that deliberately demonstrate the old behaviour. Record the outcome and link the regression test in the review.
 
 **Completion criterion.** Each finding has a verified fix, a documented reason to retain the behaviour, or an explicit follow-up identifying the decision or evidence still needed.
