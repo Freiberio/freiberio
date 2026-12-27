@@ -62,7 +62,7 @@ Read [line arithmetic](../tests/unit/invoices.test.ts), [VAT cases](../tests/uni
 
 Follow [Wise import](#1-import-a-wise-csv) and [invoice payment](#2-reconcile-a-credit-against-an-invoice). Read `bankWrite` and `applyChange` in [vault/bank.ts](../src/lib/vault/bank.ts). Follow `classifyTransaction` and `releasePersonalShare` in [bank-classifications.ts](../src/lib/vault/bank-classifications.ts) to see how a split changes the available balance. Skim the [command schemas](../src/lib/vault/bank-commands.ts) using the [command table](testing.md#bank-operation-regression-tests). Trace the revision from [beginBankChange](../src/lib/vault/bank-ledger.ts) through a stale retry and Undo in the [bank operation tests](../tests/unit/bank-operations.test.ts).
 
-Compare [initialBankTask, bankNavigation and classificationReview](../src/lib/bank-workflow.ts) with the [bank workflow tests](../tests/unit/bank-workflow.test.ts). Skim the [direct form](../src/components/direct-classification.tsx). Trace one Back action and one change to an existing personal share.
+Compare [initialBankTask, bankNavigation and classificationReview](../src/lib/bank-workflow.ts) with the [bank workflow tests](../tests/unit/bank-workflow.test.ts). Skim the [direct form](../src/components/direct-classification.tsx). Trace one Back action and one change to an existing personal share. Use the [repeated clear](codebase-review.md#clearing-a-missing-classification) to explain why an edit can fail even with the current revision.
 
 - [ ] Explain the difference between a duplicate, a suggested match, an allocated payment and a confirmed posting. Predict what reversing only the second allocation changes.
 

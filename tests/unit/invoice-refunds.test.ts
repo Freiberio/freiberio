@@ -177,6 +177,15 @@ test("reassigning or clearing a refund releases its old credit and keeps the pre
   assert.equal(balance(cleared.backup, 1).credit, 11900);
   assert.equal(bankBalances(cleared.backup.ledger!).has(first.bankId), false);
   assert.deepEqual(JSON.parse(cleared.backup.ledger!.history.at(-1)!.before), ledger.classifications[0]);
+
+  // Retry at the new revision to isolate the missing link from the stale
+  // revision check. The original clear must still be undoable.
+  const afterClear = structuredClone(cleared.backup);
+  assert.throws(
+    () => bankWrite(cleared.backup, { ...clear, revision: cleared.backup.ledger!.revision }),
+    { status: 409, message: "This transaction changed. Reopen it and try again." },
+  );
+  assert.deepEqual(cleared.backup, afterClear);
   assert.equal(balance(bankWrite(cleared.backup, cleared.result.undo).backup, 1).credit, 0);
   const changed = bankWrite(moved, {
     ...clear, entry: { ...first.entry, kind: "other", refundInvoiceId: undefined },

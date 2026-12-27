@@ -76,10 +76,9 @@ function recheckTransferFee(data: BankWorkspace, conversionId: string) {
 }
 
 /**
- * Replace or clear a row’s direct classification. The result tells the caller whether
+ * Set or clear a row’s direct classification. The result tells the caller whether
  * to resume an unfinished debit.
- * A null entry currently allows a redundant clear, even for an absent row. See the
- * open question in docs/codebase-review.md.
+ * @throws A 409 conflict if a clear targets a missing row or classification.
  */
 export function classifyTransaction(
   data: BankWorkspace,
@@ -103,6 +102,10 @@ export function classifyTransaction(
       if (entry.confirmed && cashSale(entry.kind)) acknowledgeCashVat(ledger, acknowledged);
       entry.rule = entry.confirmed ? confirmationRule(row.date) : null;
     }
+  } else if (!row || !previous) {
+    // Even at the current revision, a repeated clear would publish an empty
+    // change and replace the Undo for the last real edit.
+    invalid("This transaction changed. Reopen it and try again.", 409);
   }
 
   const changedRefund = previous?.refundInvoiceId !== entry?.refundInvoiceId;
@@ -120,8 +123,7 @@ export function classifyTransaction(
 
   // Only a debit can have a remaining expense split. Removing its
   // personal share returns to the split editor if a bill is still linked.
-  const partial =
-    row && (bankBalances(ledger).get(bankId) ?? 0) < -row.amountMinor;
+  const partial = (bankBalances(ledger).get(bankId) ?? 0) < -row.amountMinor;
   const removedPersonal = !entry && previous?.kind === "personal";
   const continueSplit =
     partial &&

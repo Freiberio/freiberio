@@ -66,7 +66,7 @@ Each successful command advances the ledger revision once, even when it changes 
 | `import` | Adds fresh rows and any new account. With a filename, records the inserted IDs in a batch. Can save a profile in the same write. | No |
 | `profile`, `deleteProfile` | Change mappings independently of saved transactions. | No |
 | `remove`, `undoImport` | Archive the row or batch IDs. Batch reversal marks the batch undone. Links or classifications block removal. | No |
-| `classify` | Archives a previous classification. Removing transfer evidence can reopen a fee. Linking or clearing a refund changes the cancelled invoice’s credit. | Yes |
+| `classify` | Archives a previous classification. A [clear](codebase-review.md#clearing-a-missing-classification) requires both the transaction and its classification, even at the current revision. Removing transfer evidence can reopen a fee. Linking or clearing a refund changes the cancelled invoice’s credit. | Yes on success |
 | `expense` | Saves the bill, assets, evidence and payments. Edits archive the prior draft. Confirmation adds history. | Edits and new bills with bank links |
 | `bills` | Archives both drafts. Linking an existing payment preserves its review. Creating a payment clears the bill's review. | Yes |
 | `unlink`, `deleteExpense` | Archive the draft. Unlink can retain the payment, remove it or delete the bill. Deletion also releases matches, allocations and assets. | Yes |
