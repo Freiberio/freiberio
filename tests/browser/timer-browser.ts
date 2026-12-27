@@ -1,6 +1,6 @@
 /**
  * @file Host runner for tracker, reporting, profile navigation and locking scenarios.
- * Set WORKSPACE_TEST=1 for report pagination and two-tab client edits.
+ * Set WORKSPACE_TEST=1 for date rollover, report pagination and two-tab edits.
  */
 
 import { goToSection } from "./workspace-navigation";
@@ -74,6 +74,10 @@ async function main() {
         } else await route.fulfill({ json: { workspaceId: stored.workspaceId, envelope: stored } });
       });
       const page = await context.newPage();
+      if (workspaceTest) {
+        // Start on the Berlin evening of the fixture's one-hour entry.
+        await page.clock.install({ time: new Date("2026-12-01T22:55:00Z") });
+      }
       await page.goto(origin + "/tracker");
       await page.getByLabel("Recovery key", { exact: true }).fill(secret);
       await page.getByLabel("Remember an encrypted key on this device", { exact: true }).uncheck();

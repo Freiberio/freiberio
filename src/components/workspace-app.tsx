@@ -31,6 +31,7 @@ import { useWorkspaceView } from "./workspace/use-workspace-view";
 import { useWorkspaceData } from "./workspace/use-workspace-data";
 import {
   useEntryMode,
+  useRunningSeconds,
   useWorkspaceClock,
 } from "./workspace/use-workspace-clock";
 import {
@@ -70,17 +71,14 @@ export function WorkspaceApp({
   const resetTaskFilters = useRef<(() => void) | null>(null);
   useUnsavedChanges(invoiceDirty, t("Discard unsaved invoice draft changes?"));
 
-  const view = useWorkspaceView(tab);
+  const now = useWorkspaceClock();
+  const view = useWorkspaceView(tab, now);
   const { entryMode, changeEntryMode } = useEntryMode();
   const workspace = useWorkspaceData(view.query, () =>
     changeEntryMode("timer"),
   );
   const { data, busy, loading, error, notice, refresh, clearError } = workspace;
-  const { now, runningSeconds } = useWorkspaceClock(
-    tab,
-    taxReview,
-    data?.running,
-  );
+  const runningSeconds = useRunningSeconds(tab, taxReview, now, data?.running);
   const dialogs = useWorkspaceDialogs(clearError);
   const actions = { busy, mutate: workspace.mutate, open: dialogs.open };
 

@@ -19,6 +19,11 @@ export const emptyFilters = {
 export type TimeFilters = typeof emptyFilters;
 export type ReportRange = "week" | "month" | "all";
 
+/** A stable key in milliseconds for a local calendar day, including 23- and 25-hour days. */
+export function localMidnight(instant: Date | number) {
+  return new Date(instant).setHours(0, 0, 0, 0);
+}
+
 /** Return the Monday of the local calendar week, retaining the time of day. */
 function monday(date: Date) {
   const start = new Date(date);
@@ -58,7 +63,7 @@ export function workspaceQuery(
   tab: WorkspaceSection,
   page: number,
   filters: TimeFilters,
-  now = new Date(),
+  now: Date | number = new Date(),
 ) {
   const params = new URLSearchParams({ page: String(page) });
   const financePage = tab === "bank" || tab === "expenses" || tab === "taxes";
@@ -66,8 +71,7 @@ export function workspaceQuery(
   if (tab === "tracker") params.set("completed", "true");
   if (tab === "reports") addReportFilters(params, filters);
 
-  const today = new Date(now);
-  today.setHours(0, 0, 0, 0);
+  const today = new Date(localMidnight(now));
   const week = monday(today);
   params.set("today", today.toISOString());
   params.set("week", week.toISOString());

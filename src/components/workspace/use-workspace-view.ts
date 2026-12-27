@@ -7,6 +7,7 @@ import { useMemo, useState, type SetStateAction } from "react";
 import type { WorkspaceSection } from "@/lib/routes";
 import {
   emptyFilters,
+  localMidnight,
   workspaceQuery,
   type TimeFilters,
 } from "@/lib/workspace-time";
@@ -15,16 +16,18 @@ import {
  * Changing the view clears its selection. A background refresh retains
  * selected IDs, so invoice preparation must recheck the returned rows.
  */
-export function useWorkspaceView(tab: WorkspaceSection) {
+export function useWorkspaceView(tab: WorkspaceSection, now: number | null) {
   const [filters, setFilters] = useState(emptyFilters);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string[]>([]);
 
-  // Refreshes reuse the query. If the tab spans midnight, stored totals
-  // can still include yesterday. See docs/codebase-review.md#tracker-totals-after-midnight.
+  // Only Tracker follows the clock. Key its read by local day so a tick
+  // can advance both totals without polling the vault every second.
+  const trackerDay =
+    tab === "tracker" && now !== null ? localMidnight(now) : undefined;
   const request = useMemo(
-    () => workspaceQuery(tab, page, filters),
-    [tab, page, filters],
+    () => workspaceQuery(tab, page, filters, trackerDay),
+    [tab, page, filters, trackerDay],
   );
 
   function changePage(next: SetStateAction<number>) {

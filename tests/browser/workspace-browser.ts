@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import type { Page } from "playwright-core";
 import { translator, type Locale } from "../../src/lib/i18n";
+import { hours } from "../../src/lib/types";
 import {
   retryEditMessage,
   staleProfileMessage,
@@ -61,6 +62,90 @@ async function checkTrackerWidth(page: Page) {
     );
     assert.equal(layout.overflow, false, `Tracker overflow at ${width}px`);
   }
+}
+
+/** Keep the same mounted Tracker and unsaved work across both local boundaries. */
+async function checkTrackerRollover(page: Page, locale: Locale) {
+  const t = translator(locale);
+  const description = page.getByLabel(t("Work description"), { exact: true });
+  const totals = page.locator(".tracker-summary strong");
+
+  async function expectTotals(today: number, week: number) {
+    const expected = [hours(today, locale), hours(week, locale)];
+    for (const [index, value] of expected.entries()) {
+      await totals
+        .nth(index)
+        .filter({ hasText: value })
+        .waitFor({ timeout: 5000 });
+    }
+    assert.deepEqual(await totals.allTextContents(), expected);
+  }
+
+  await expectTotals(3601, 3601);
+  await description.fill("Unsaved work");
+  // The clock tick alone should update Today, even before a manual refresh.
+  await page.clock.setSystemTime(new Date("2026-12-01T23:01:00Z"));
+  await expectTotals(0, 3601);
+
+  // Simulate returning to a sleeping tab just after midnight on Monday.
+  await page.clock.setSystemTime(new Date("2026-12-06T23:01:00Z"));
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expectTotals(0, 0);
+  const refreshed = page.waitForResponse("**/api/vault");
+  await page.getByRole("button", { name: t("Refresh workspace") }).click();
+  await refreshed;
+  await expectTotals(0, 0);
+  assert.equal(await description.inputValue(), "Unsaved work");
+  await description.clear();
+}
+
+/** A slow Sunday save must not restore last week's totals on Monday. */
+async function checkPendingStop(page: Page, locale: Locale) {
+  const t = translator(locale);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const totals = page.locator(".tracker-summary strong");
+  const empty = [hours(0, locale), hours(0, locale)];
+
+  await page.clock.setSystemTime(new Date("2026-12-13T21:59:00Z"));
+  await goToSection(page, "/tracker");
+  await button(t("Timer mode")).click();
+  await page
+    .getByLabel(t("Work description"), { exact: true })
+    .fill("Sunday work");
+  await page.getByLabel(t("Project for time entry"), { exact: true }).click();
+  await page.getByRole("option", { name: /Example work/ }).click();
+  await button(t("Start")).click();
+  await button(t("Stop")).waitFor();
+  await page.clock.setSystemTime(new Date("2026-12-13T22:59:30Z"));
+  await totals.first().filter({ hasText: hours(3600, locale) }).waitFor();
+
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/vault", async (route) => {
+    if (route.request().method() === "PUT") await release.promise;
+    await route.fallback();
+  });
+  try {
+    const pending = page.waitForRequest(
+      (request) =>
+        request.method() === "PUT" && request.url().endsWith("/api/vault"),
+    );
+    await button(t("Stop")).click();
+    await pending;
+    await page.clock.setSystemTime(new Date("2026-12-13T23:01:00Z"));
+    // Let Monday's debounced read join the queue behind Sunday's PUT.
+    await page.getByText(t("Updating…"), { exact: true }).waitFor();
+    await page.clock.runFor(300);
+    assert.deepEqual(await totals.allTextContents(), empty);
+  } finally {
+    release.resolve();
+  }
+  await button("Sunday work").waitFor();
+  await page.unroute("**/api/vault");
+  assert.deepEqual(await totals.allTextContents(), empty);
 }
 
 /** Hold the first Bank read so the loading check is independent of network speed. */
@@ -297,6 +382,9 @@ export async function checkWorkspace(
   await page.locator(".entry-row").first().waitFor();
   if (locale === "de") await switchLanguage(page, locale);
   await checkTrackerWidth(page);
+  const revision = current().revision;
+  await checkTrackerRollover(page, locale);
+  assert.equal(current().revision, revision);
   await checkReports(page, locale);
   const billed = (await read()).entries.filter((e) => e.status === "BILLED");
   assert.deepEqual(
@@ -401,4 +489,5 @@ export async function checkWorkspace(
   assert.equal((await read()).clients[0].name, "Fresh studio");
   await other.close();
   await checkWorkspaceRetry(page, locale);
+  await checkPendingStop(page, locale);
 }

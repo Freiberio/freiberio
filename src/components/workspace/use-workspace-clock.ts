@@ -1,5 +1,5 @@
 /**
- * @file One clock drives the header, elapsed time and browser tab title.
+ * @file One clock drives Tracker dates, the header, elapsed time and tab title.
  * The entry preference is device-local and carries no timer or project data.
  */
 
@@ -36,20 +36,33 @@ export function useEntryMode() {
   return { entryMode, changeEntryMode };
 }
 
-/** A running timer takes precedence over the current section in the title. */
-export function useWorkspaceClock(
-  tab: WorkspaceSection,
-  taxReview: boolean,
-  running?: Entry | null,
-) {
-  const { t } = useLanguage();
+/** Read the device clock after mount. A sleeping tab can miss many ticks. */
+export function useWorkspaceClock() {
   const [now, setNow] = useState<number | null>(null);
 
   useEffect(() => {
-    setNow(Date.now());
-    const intervalId = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(intervalId);
+    const tick = () => setNow(Date.now());
+    tick();
+    const intervalId = setInterval(tick, 1000);
+    window.addEventListener("focus", tick);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener("focus", tick);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, []);
+  return now;
+}
+
+/** A running timer takes precedence over the current section in the title. */
+export function useRunningSeconds(
+  tab: WorkspaceSection,
+  taxReview: boolean,
+  now: number | null,
+  running?: Entry | null,
+) {
+  const { t } = useLanguage();
 
   const runningSeconds =
     running && now
@@ -64,5 +77,5 @@ export function useWorkspaceClock(
       ? `${formatDuration(runningSeconds)} · Freiberio`
       : `Freiberio · ${t(taxReview ? "Tax review" : sectionTitles[tab])}`;
   }, [running, runningSeconds, tab, taxReview, t]);
-  return { now, runningSeconds };
+  return runningSeconds;
 }

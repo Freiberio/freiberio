@@ -135,9 +135,11 @@ The [expense sections](architecture.md#expense-editor) share a single parent dra
 
 ### Tracker totals after midnight
 
-Reproduced before and after the split with a simulated Berlin clock and fictional data. Open Tracker on 1 December 2026 at 23:59 with two hours of completed time. Advance to 00:01 on 2 December and refresh from the header. Today still shows two hours. [useWorkspaceView](../src/components/workspace/use-workspace-view.ts) caches the start of the day and Monday until the page, filters or section change. [The clock](../src/components/workspace/use-workspace-clock.ts) advances independently.
+**P1.4 · Fixed 27 December 2026.** A Tracker tab left open from 23:59 on 1 December to 00:01 on 2 December kept yesterday’s two hours under Today, even after a manual refresh. [useWorkspaceView](../src/components/workspace/use-workspace-view.ts) had cached the start of the day and week until the user changed views.
 
-**Follow-up** — Recompute boundaries on date rollover. Test a Monday transition, returning to a sleeping tab and daylight saving changes.
+[The clock](../src/components/workspace/use-workspace-clock.ts) samples device time on each tick, focus and visibility change. A new local day refreshes completed totals and the Monday boundary for running time. Each interval still belongs to its start day. The [browser regression](../tests/browser/workspace-browser.ts) crosses midnight and resumes on Monday with unsaved text. [Date tests](../tests/unit/workspace-time.test.ts) cover both Berlin clock changes.
+
+**A save can span midnight.** Stopping a one-hour timer on Sunday and holding the PUT until Monday exposed a second problem. Both totals went to zero, then back to one hour when the write finished. `mutate` still held Sunday’s query. [useWorkspaceData](../src/components/workspace/use-workspace-data.ts) now uses the current refresh callback after a save or revision conflict. In `checkPendingStop`, the Sunday row must appear on Monday while both totals stay at zero.
 
 ## P5 · Organise accounting calculations
 
