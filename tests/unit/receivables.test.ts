@@ -25,7 +25,7 @@ test("instalments, excess and invalid amounts", () => {
   for (const n of [0, -1, 23801]) assert.throws(() => allocate(data, 0, n));
   const partial = allocate(data, 0, 23800);
   assert.deepEqual(due(partial), [35700]);
-  assert.equal(invoiceCheckCount(finance(partial)), 1);
+  assert.equal(invoiceCheckCount(finance(partial)), 0);
   const full = allocate(partial, 1, 35700);
   assert.deepEqual(due(full), [0]);
   assert.equal(invoiceCheckCount(finance(full)), 0);
@@ -54,8 +54,8 @@ test("inserting and reversing an earlier instalment leaves the other invoice on 
   const grouped = allocate(receivables([1679, 10000], [12899, 999]), 0, 999, 11900);
   const [instalment, other] = grouped.ledger!.conversions;
   const confirm = (data: typeof grouped, id: string) => bankWrite(data, {
-    action: "reviewSale", revision: data.ledger!.revision, id, confirmed: true,
-    vatDate: "2026-12-02", valuations: [],
+    action: "reviewSale", acknowledgeCashVat: true, revision: data.ledger!.revision, id, confirmed: true,
+    vatDate: "2026-12-10", valuations: [],
   }).backup;
   const reviewed = confirm(confirm(grouped, instalment.id), other.id);
   const [groupedRow, earlierRow] = reviewed.transactions!;
@@ -94,10 +94,10 @@ test("two 9.99 receipts conserve net and VAT after explicit review", () => {
   assert.deepEqual(summary(finance(data), "").fields, []);
   for (const c of data.ledger!.conversions)
     data = writeData(data, "/api/bank", {
-      action: "reviewSale",
+      action: "reviewSale", acknowledgeCashVat: true,
       revision: data.ledger!.revision,
       id: c.id,
-      vatDate: "2026-12-02",
+      vatDate: "2026-12-10",
       confirmed: true,
       valuations: [],
     }).backup;
@@ -113,7 +113,7 @@ test("editing a receipt date previews the saved order and reopens only affected 
     0, 10000), 1, 20000, 11900), 2, 29500);
   for (const c of data.ledger!.conversions) {
     data = writeData(data, "/api/bank", {
-      action: "reviewSale", revision: data.ledger!.revision, id: c.id, confirmed: true,
+      action: "reviewSale", acknowledgeCashVat: true, revision: data.ledger!.revision, id: c.id, confirmed: true,
       vatDate: "2026-12-10", valuations: [],
     }).backup;
   }
@@ -124,7 +124,7 @@ test("editing a receipt date previews the saved order and reopens only affected 
   assert.equal(invoiceBalances(before).before(payment.id), 30000);
   assert.equal(invoiceBalances(preview).before(payment.id), 0);
   const { backup } = writeData(data, "/api/bank", {
-    action: "reviewSale", revision: before.revision, id: before.conversions.at(-1)!.id,
+    action: "reviewSale", acknowledgeCashVat: true, revision: before.revision, id: before.conversions.at(-1)!.id,
     payment: { date, conversionDate: date, source: "Studio" }, confirmed: true, vatDate: date, valuations: [],
   });
   const after = backup.ledger!;
@@ -146,23 +146,26 @@ test("VAT checks target only outstanding invoices and missing records fail local
   assert.equal(invoiceCredits(finance(data), invoice.id)[0].suggested, true);
   assert.equal(data.ledger!.matches.length, 0);
   const paid = allocate(data, 0, 56525);
-  const report = taxOverview(finance(paid), "Q2");
+  assert.equal(invoiceCheckCount(finance(paid)), 0);
+  // Outstanding special treatments can still require reporting before receipt.
+  const special = allocate(receivables([47500, 59500, 11900], [56525], [1, 2]), 0, 56525);
+  const report = taxOverview(finance(special), "Q2");
   assert.equal(report.invoiceHref, "/invoices#invoice-checks");
-  const list = invoicesRead(paid, new URLSearchParams("status=tax"));
+  const list = invoicesRead(special, new URLSearchParams("status=tax"));
   assert.deepEqual(
     list.invoices!.map((i) => i.id).sort(),
-    paid.invoices
+    special.invoices
       .slice(1)
       .map((i) => i.id)
       .sort(),
   );
-  paid.invoices.splice(1, 1);
+  special.invoices.splice(1, 1);
   assert.equal(
-    taxOverview(finance(paid), "Q2").invoiceHref,
-    "/invoices/" + paid.invoices[1].id,
+    taxOverview(finance(special), "Q2").invoiceHref,
+    "/invoices/" + special.invoices[1].id,
   );
   assert.throws(
-    () => invoicesRead(paid, new URLSearchParams("id=missing")),
+    () => invoicesRead(special, new URLSearchParams("id=missing")),
     /not found/,
   );
 });

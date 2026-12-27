@@ -13,7 +13,7 @@ months:
         serviceTo: Y-01-15
         issued: Y-01-16
         payments:
-          - { source: credit-1, paid: Y-01-20, vatDate: Y-01-15, rate: standard, net: 2400, vat: 456 }
+          - { source: credit-1, paid: Y-01-20, vatDate: Y-01-20, rate: standard, net: 2400, vat: 456 }
   # February
   - yearToDate: { income: 4456, expenses: 678.20, profit: 3777.80 }
     invoices:
@@ -50,7 +50,7 @@ months:
         serviceTo: Y-04-15
         issued: Y-04-16
         payments:
-          - { source: credit-4, paid: Y-04-20, vatDate: Y-04-15, rate: standard, net: 2880, vat: 547.20 }
+          - { source: credit-4, paid: Y-04-20, vatDate: Y-04-20, rate: standard, net: 2880, vat: 547.20 }
   # May
   - yearToDate: { income: 10603.20, expenses: 2072.80, profit: 8530.40 }
     invoices:
@@ -87,7 +87,7 @@ months:
         serviceTo: Y-07-15
         issued: Y-07-16
         payments:
-          - { source: credit-7, paid: Y-07-20, vatDate: Y-07-15, rate: standard, net: 2640, vat: 501.60 }
+          - { source: credit-7, paid: Y-07-20, vatDate: Y-07-20, rate: standard, net: 2640, vat: 501.60 }
   # August
   - yearToDate: { income: 16784.80, expenses: 2724.80, profit: 14060 }
     invoices:
@@ -124,7 +124,7 @@ months:
         serviceTo: Y-10-15
         issued: Y-10-16
         payments:
-          - { source: credit-10, paid: Y-10-20, vatDate: Y-10-15, rate: standard, net: 3200, vat: 608 }
+          - { source: credit-10, paid: Y-10-20, vatDate: Y-10-20, rate: standard, net: 3200, vat: 608 }
   # November
   - yearToDate: { income: 24032.80, expenses: 3754.42, profit: 20278.38 }
     invoices:

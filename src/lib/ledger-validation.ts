@@ -27,6 +27,7 @@ import {
   nearBoundary,
   yearEndConversionFee,
 } from "./accounting";
+import { cashSale, invoiceTiming } from "./accounting/2026/sale-timing";
 import { expenseValidationRules, reportingRules, savedReviewRules } from "./tax-rules";
 import { convert, rateFromAmounts, settlement, euros } from "./exchange";
 import type { CurrencyCode } from "./billing";
@@ -327,6 +328,8 @@ export function validateLedger(data: Finance) {
       const calculator = calculatorForRevision(
         savedReviewRules(conversion, payment.date)?.id,
       );
+      if (calculator?.revision === "DE-2026.3" && invoiceTiming(invoice) === "receipt")
+        requireValid(ledger.cashVatAcknowledged);
       requireValid(
         calculator &&
           !calculator.invoicePreview(
@@ -515,11 +518,17 @@ export function validateLedger(data: Finance) {
       classification.kind === "transfer" &&
       classification.rule === undefined &&
       classification.confirmed;
+    if (classification.receivedOn) requireValid(cashSale(classification.kind));
+    if (classification.serviceDate) requireValid(classification.kind === "eu");
     if (!classification.confirmed) requireValid(classification.rule == null);
     else if (!legacyTransfer) {
       const calculator = calculatorForRevision(
         savedReviewRules(classification, row.date)?.id,
       );
+      if (calculator?.revision === "DE-2026.3" && cashSale(classification.kind))
+        requireValid(ledger.cashVatAcknowledged);
+      if (calculator?.revision === "DE-2026.2")
+        requireValid(!classification.receivedOn && !classification.serviceDate);
       requireValid(
         calculator &&
           !calculator.directPreview(classification, row, classification.status)

@@ -23,6 +23,7 @@ import {
 import { ExternalDetails } from "./income-fields";
 import { type BankTransaction } from "@/lib/bank";
 import { useLanguage } from "./language-provider";
+import { CashVatAcknowledgement, SaleVatPeriod } from "./sale-vat";
 import { VatPeriodField } from "./vat-period-field";
 import { useUnsavedChanges } from "./navigation";
 import { DrawerActions } from "./dialog";
@@ -91,6 +92,7 @@ export function RecordedSale({
       source: conversion.source,
     }),
   );
+  const [acknowledged, setAcknowledged] = useState(false);
   const [reviewed, setReviewed] = useState(!!conversion.fxReviewed);
   const [oneOff, setOneOff] = useState(!!conversion.oneOff);
   const [selectedDate, setDate] = useState(conversion.vatDate);
@@ -119,15 +121,17 @@ export function RecordedSale({
   } = settlement;
   const rates = useVatRates(suggest ? "GBP" : null);
   const {
+    timing,
     vatDate,
     suggestions,
     explicit,
     valuations,
     boundary,
     preview,
-    eligible,
+    eligible: validSale,
     edits,
     changed,
+    preserved,
     command,
   } = saleReview(ledger, payment, settlement, rates, {
     selectedDate,
@@ -135,6 +139,9 @@ export function RecordedSale({
     oneOff,
     reviewed,
   });
+  const needsAcknowledgement =
+    timing === "receipt" && !ledger.cashVatAcknowledged && !preserved;
+  const eligible = validSale && (!needsAcknowledgement || acknowledged);
   const savedPayment =
     !conversion.confirmed &&
     !edits &&
@@ -148,7 +155,7 @@ export function RecordedSale({
     setReviewed(false);
   }
 
-  const save = (confirmed: boolean) => actions.save(command(confirmed));
+  const save = (confirmed: boolean) => actions.save(command(confirmed, acknowledged));
 
   return (
     <form
@@ -163,7 +170,7 @@ export function RecordedSale({
           actions.busy ||
           !validDates ||
           !validFee ||
-          (conversion.confirmed && !changed) ||
+          preserved ||
           (savedPayment && !confirm) ||
           (confirm && !eligible)
         )
@@ -240,12 +247,13 @@ export function RecordedSale({
             </small>
           </div>
         )}
+        {cross && <small>{t("If you received the money in another account first, use that date here.")}</small>}
         {invoice.external && (
           <ExternalDetails invoice={invoice.external} data={data} />
         )}
         <div className="finance-grid">
           <label>
-            {t("Payment date")}
+            {t(cross ? "Original payment received" : "Payment date")}
             <input
               type="date"
               required
@@ -361,7 +369,10 @@ export function RecordedSale({
       )}
       {canValue && (
         <>
-          {vatApplies && (
+          {(timing === "receipt" || timing === "service") && (
+            <SaleVatPeriod data={data} date={vatDate} service={timing === "service"} previous={conversion.vatDate} />
+          )}
+          {timing === "manual" && (
             <div className="finance-stack">
               <small>
                 {t("Service completed on {date}", {
@@ -374,13 +385,7 @@ export function RecordedSale({
                 original={conversion.vatDate}
                 suggestion={invoice.serviceDate}
                 reference={invoice.serviceDate}
-                payment={
-                  invoice.lines.some(
-                    (line) => line.reason === "REVERSE_CHARGE_EU",
-                  )
-                    ? undefined
-                    : details.date
-                }
+                payment={details.date}
                 source="invoice"
                 showMonth={sterling}
                 onChange={(day) => {
@@ -462,6 +467,9 @@ export function RecordedSale({
               </label>
             </section>
           )}
+          {needsAcknowledgement && !preview.reason && (
+            <CashVatAcknowledgement checked={acknowledged} change={setAcknowledged} />
+          )}
           <PostingEstimate
             entries={preview.entries}
             frequency={
@@ -522,7 +530,7 @@ export function RecordedSale({
             disabled={actions.busy || !validDates || !validFee}
             eligible={eligible}
             confirmLabel={sterling ? t("Complete tax review") : undefined}
-            confirmed={conversion.confirmed && !changed}
+            confirmed={preserved}
             advancesBatch={!!actions.skip}
             unchanged={!changed}
             cancel={t("Cancel")}

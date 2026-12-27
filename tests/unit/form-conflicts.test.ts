@@ -104,7 +104,13 @@ test("profile edits use the selected date and section, including scheduled setti
     fields: { ...original, vatFrequency: "YEARLY" },
   }).backup;
   assert.throws(() => checkForm(changed, profile, input), staleSection);
-  checkForm(changed, profile, { ...input, effectiveFrom: "2026-08-31" });
+  const before = { ...input, effectiveFrom: "2026-08-31" };
+  checkForm(changed, profile, before);
+  // A full-year edit would also touch later snapshots, even if the selected
+  // day still shows precisely the fields that the other tab opened.
+  const annual = { ...before, annualFrequency: true, originalTaxHistory: current.history?.tax };
+  checkForm(data, profile, annual);
+  assert.throws(() => checkForm(changed, profile, annual), staleSection);
   checkForm(changed, profile, {
     section: "details",
     original: sectionValues(draft, "details"),

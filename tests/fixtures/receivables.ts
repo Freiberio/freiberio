@@ -8,14 +8,16 @@ import { writeData } from "../../src/lib/vault/data";
 import { parseWorkspaceBackup } from "../../src/lib/workspace-backup";
 
 /**
- * Construct one issued invoice per net amount with 19% VAT for the 2026 scenarios.
+ * Construct 2026 EUR invoices at 19% VAT. The listed zero-based indices retain
+ * the issued fixture's outside-Germany treatment for pre-payment review tests.
  * Import supplied credits through the local dispatcher.
  */
-export function receivables(nets: number[], credits: number[]) {
+export function receivables(nets: number[], credits: number[], outsideGermany: number[] = []) {
   const data = issuedWorkspace(nets.map(() => "EUR"));
   for (const [k, i] of data.invoices.entries()) {
-    const net = nets[k],
-      vat = Math.round(net * 0.19);
+    const net = nets[k];
+    const domestic = !outsideGermany.includes(k);
+    const vat = domestic ? Math.round(net * 0.19) : 0;
     i.subtotalMinor = net;
     i.vatMinor = vat;
     i.totalMinor = net + vat;
@@ -25,11 +27,11 @@ export function receivables(nets: number[], credits: number[]) {
       unitRateMinor: net,
       amountMinor: net,
       vatAmountMinor: vat,
-      vatRateBasisPoints: 1900,
-      vatReasonCode: null,
-      vatReasonText: "",
     });
-    i.issued!.notices = [""];
+    if (domestic) {
+      Object.assign(i.lines[0], { vatRateBasisPoints: 1900, vatReasonCode: null, vatReasonText: "" });
+      i.issued!.notices = [""];
+    }
   }
   if (!credits.length) return parseWorkspaceBackup(data);
   return writeData(data, "/api/bank", {

@@ -341,7 +341,7 @@ export async function runScenario(scenario: Scenario, driver: Driver, restore = 
             });
           }
           for (const conversion of conversions) book.save("bank", {
-            action: "reviewSale", id: conversion.id, confirmed: true, vatDate: step.vatDate, valuations,
+            action: "reviewSale", acknowledgeCashVat: true, id: conversion.id, confirmed: true, vatDate: step.vatDate, valuations,
             ...(business.billingCurrency === "GBP" && { fxReviewed: true }),
           });
           break;

@@ -353,6 +353,25 @@ test("VAT suggestions follow the monthly checks and leave conflicting items for 
   assert.equal(e.vatDate, "2026-04-04");
 });
 
+test("input VAT checks the invoice receipt month even inside a single quarterly return", () => {
+  const draft = example();
+  // March service and payment, April invoice receipt. Both April and May
+  // display as Q2, but the calculator still checks the underlying month.
+  draft.expense.vatDate = "2026-05-01";
+  const preview = expensePreview(draft);
+  assert.deepEqual(preview.reasons, ["Check the VAT reporting period."]);
+  assert.deepEqual(preview.entries, []);
+  const workspace = start();
+  assert.throws(() => bankWrite(workspace, save(draft)), /Check the VAT reporting period/);
+
+  draft.expense.vatDate = "2026-04-04";
+  const { backup } = bankWrite(workspace, save(draft));
+  const books = finance(backup);
+  assert.equal(taxOverview(books, "04").period?.totals?.input, 1900);
+  assert.equal(taxOverview(books, "05").period?.totals, null);
+  assert.equal(taxOverview(books, "Q2").period?.totals?.input, 1900);
+});
+
 test("only input VAT and reverse charge activate expense VAT dates", () => {
   const d = example();
   const e = d.expense;

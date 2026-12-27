@@ -61,7 +61,7 @@ function direct(
     id: bankId,
     account: "Demo",
     description: kind,
-    date: day,
+    date: vatDate ?? day,
     amountMinor: amount,
     currencyCode: "EUR",
     version: 1,
@@ -121,9 +121,9 @@ test("profit includes cash VAT and tax office flows once, excluding transfers an
     expenses: 500,
     profit: 25350,
   });
-  assert.equal(a.period?.collected, 0);
+  assert.equal(a.period?.collected, 2600);
   assert.equal(a.period?.totals?.net, 2600);
-  assert.equal(b.period?.collected, 2600);
+  assert.equal(b.period?.collected, 0);
   assert.equal(b.period?.totals?.net, -950);
   assert.deepEqual(q.period?.totals, {
     sales: 2600,
@@ -144,10 +144,10 @@ test("period and annual sales bases retain cents and yield separate whole-euro e
   const march = direct(data, 1261, "standard", 201, day);
   direct(data, 106, "reduced", 7, day); // 0.99
   const report = taxOverview(data, "03");
-  assert.equal(report.period?.collected, 409);
+  assert.equal(report.period?.collected, 208);
   assert.equal(report.period?.totals?.sales, 190);
   assert.equal(report.annual?.totals?.sales, 399);
-  // Both payments arrived in March. Only one VAT base belongs to March.
+  // Only the March receipts contribute to March VAT.
   const advance = report.period?.fields.find((f) => f.field === 81);
   const annual = report.annual?.fields.find((f) => f.field === 177);
   assert.equal(advance?.line, 13);

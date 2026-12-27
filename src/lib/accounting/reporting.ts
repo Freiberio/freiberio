@@ -218,7 +218,7 @@ export function summary(
             : "Awaiting confirmation"),
         ],
         row.date,
-        [classification.vatDate],
+        [classification.vatDate, classification.receivedOn ?? null, classification.serviceDate ?? null],
       );
     else include(preview.entries, source);
   }

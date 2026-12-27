@@ -14,7 +14,7 @@ import { invalid } from "./workspace";
 
 /**
  * Compare saved fields by name. View-only counts and expanded relations
- * never participate. The only nested value in a section is invoice numbering.
+ * never participate. Compare nested settings independently of property order.
  */
 function matches(original: unknown, current: Record<string, unknown>): boolean {
   if (!original || typeof original !== "object" || Array.isArray(original))
@@ -36,6 +36,15 @@ function checkProfile(data: WorkspaceBackup, input: Record<string, unknown>) {
   const date =
     typeof input.effectiveFrom === "string" ? input.effectiveFrom : undefined;
   const profile = data.businessProfile;
+  // A full-year change can span several snapshots with the same frequency.
+  // Checking only today's fields would miss an intervening backdated edit.
+  if (input.annualFrequency) {
+    const saved = profile?.history?.tax ?? [];
+    const opened = input.originalTaxHistory ?? [];
+    if (!Array.isArray(opened) || saved.length !== opened.length ||
+        saved.some((version, index) => !matches(opened[index], version)))
+      invalid(staleProfileMessage, 409);
+  }
   const draft = toDraft(
     profile && {
       ...profileOn(profile, date),

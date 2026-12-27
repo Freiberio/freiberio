@@ -1,5 +1,5 @@
 /**
- * @file Public DE-2026.2 calculator. The year registry and existing editor
+ * @file Public DE-2026.3 calculator. The year registry and existing editor
  * imports share this interface. Keep internal posting helpers private to the
  * year. See docs/accounting.md#form-definitions-and-assumptions for sources
  * and assumptions behind the worksheet previews.

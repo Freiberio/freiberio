@@ -51,7 +51,7 @@ activities:
   - { at: Y-01-21 08:00, action: import-statement, account: Architekturbüro }
   - { at: Y-01-21 09:00, action: confirm-expenses }
   - { at: Y-01-21 12:00, action: match-payment }
-  - { at: Y-01-22 10:00, action: confirm-sale, vatDate: Y-01-12 }
+  - { at: Y-01-22 10:00, action: confirm-sale, vatDate: Y-01-20 }
   - { at: Y-01-end 14:00, action: close-month }
 
   # February
@@ -71,7 +71,7 @@ activities:
   - { at: Y-02-21 08:00, action: import-statement, includePreviousPayment: true }
   - { at: Y-02-21 09:00, action: confirm-expenses }
   - { at: Y-02-21 12:00, action: match-payment }
-  - { at: Y-02-22 10:00, action: confirm-sale, vatDate: Y-02-12 }
+  - { at: Y-02-22 10:00, action: confirm-sale, vatDate: Y-02-20 }
   - { at: Y-02-end 14:00, action: close-month }
 
   # March
@@ -91,7 +91,7 @@ activities:
   - { at: Y-03-21 08:00, action: import-statement, includePreviousPayment: true }
   - { at: Y-03-21 09:00, action: confirm-expenses }
   - { at: Y-03-21 12:00, action: match-payment }
-  - { at: Y-03-22 10:00, action: confirm-sale, vatDate: Y-03-12 }
+  - { at: Y-03-22 10:00, action: confirm-sale, vatDate: Y-03-20 }
   - { at: Y-03-end 14:00, action: close-month }
 
   # April
@@ -113,7 +113,7 @@ activities:
   - { at: Y-04-21 09:00, action: confirm-expenses }
   - { at: Y-04-21 11:00, action: classify-taxes }
   - { at: Y-04-21 12:00, action: match-payment }
-  - { at: Y-04-22 10:00, action: confirm-sale, vatDate: Y-04-12 }
+  - { at: Y-04-22 10:00, action: confirm-sale, vatDate: Y-04-20 }
   - { at: Y-04-end 14:00, action: close-month }
 
   # May
@@ -133,7 +133,7 @@ activities:
   - { at: Y-05-21 08:00, action: import-statement, includePreviousPayment: true }
   - { at: Y-05-21 09:00, action: confirm-expenses }
   - { at: Y-05-21 12:00, action: match-payment }
-  - { at: Y-05-22 10:00, action: confirm-sale, vatDate: Y-05-12 }
+  - { at: Y-05-22 10:00, action: confirm-sale, vatDate: Y-05-20 }
   - { at: Y-05-end 14:00, action: close-month }
 
   # June
@@ -153,7 +153,7 @@ activities:
   - { at: Y-06-21 08:00, action: import-statement, includePreviousPayment: true }
   - { at: Y-06-21 09:00, action: confirm-expenses }
   - { at: Y-06-21 12:00, action: match-payment }
-  - { at: Y-06-22 10:00, action: confirm-sale, vatDate: Y-06-12 }
+  - { at: Y-06-22 10:00, action: confirm-sale, vatDate: Y-06-20 }
   - { at: Y-06-30 10:00, action: restore-backup }
   - { at: Y-06-end 14:00, action: close-month }
 
@@ -176,7 +176,7 @@ activities:
   - { at: Y-07-21 09:00, action: confirm-expenses }
   - { at: Y-07-21 11:00, action: classify-taxes }
   - { at: Y-07-21 12:00, action: match-payment }
-  - { at: Y-07-22 10:00, action: confirm-sale, vatDate: Y-07-12 }
+  - { at: Y-07-22 10:00, action: confirm-sale, vatDate: Y-07-20 }
   - { at: Y-07-end 14:00, action: close-month }
 
   # August
@@ -196,7 +196,7 @@ activities:
   - { at: Y-08-21 08:00, action: import-statement, includePreviousPayment: true }
   - { at: Y-08-21 09:00, action: confirm-expenses }
   - { at: Y-08-21 12:00, action: match-payment }
-  - { at: Y-08-22 10:00, action: confirm-sale, vatDate: Y-08-12 }
+  - { at: Y-08-22 10:00, action: confirm-sale, vatDate: Y-08-20 }
   - { at: Y-08-end 14:00, action: close-month }
 
   # September
@@ -216,7 +216,7 @@ activities:
   - { at: Y-09-21 08:00, action: import-statement, includePreviousPayment: true }
   - { at: Y-09-21 09:00, action: confirm-expenses }
   - { at: Y-09-21 12:00, action: match-payment }
-  - { at: Y-09-22 10:00, action: confirm-sale, vatDate: Y-09-12 }
+  - { at: Y-09-22 10:00, action: confirm-sale, vatDate: Y-09-20 }
   - { at: Y-09-end 14:00, action: close-month }
 
   # October
@@ -238,7 +238,7 @@ activities:
   - { at: Y-10-21 09:00, action: confirm-expenses }
   - { at: Y-10-21 11:00, action: classify-taxes }
   - { at: Y-10-21 12:00, action: match-payment }
-  - { at: Y-10-22 10:00, action: confirm-sale, vatDate: Y-10-12 }
+  - { at: Y-10-22 10:00, action: confirm-sale, vatDate: Y-10-20 }
   - { at: Y-10-end 14:00, action: close-month }
 
   # November
@@ -258,7 +258,7 @@ activities:
   - { at: Y-11-21 08:00, action: import-statement, includePreviousPayment: true }
   - { at: Y-11-21 09:00, action: confirm-expenses }
   - { at: Y-11-21 12:00, action: match-payment }
-  - { at: Y-11-22 10:00, action: confirm-sale, vatDate: Y-11-12 }
+  - { at: Y-11-22 10:00, action: confirm-sale, vatDate: Y-11-20 }
   - { at: Y-11-end 14:00, action: close-month }
 
   # December
@@ -278,7 +278,7 @@ activities:
   - { at: Y-12-21 08:00, action: import-statement, includePreviousPayment: true }
   - { at: Y-12-21 09:00, action: confirm-expenses }
   - { at: Y-12-21 12:00, action: match-payment }
-  - { at: Y-12-22 10:00, action: confirm-sale, vatDate: Y-12-12 }
+  - { at: Y-12-22 10:00, action: confirm-sale, vatDate: Y-12-20 }
   - { at: Y-12-31 10:00, action: restore-backup }
   - { at: Y-12-end 14:00, action: close-month }
 

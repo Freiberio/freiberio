@@ -491,6 +491,7 @@ const separateReasons = new Set<Message>([
   "Automatic GBP reporting requires one VAT treatment on a regular VAT invoice settled in EUR.",
   "Review the year-end allocation for recurring payments.",
   "Check advance payments separately.",
+  "Review invoice lines with different VAT timing separately.",
   "Check the reason for no VAT. Freiberio can’t complete tax review for imports or other special cases.",
   "Check the foreign VAT on the invoice. Freiberio can’t include purchases with foreign VAT in the tax preview.",
   "Check the reverse charge treatment. Freiberio can’t include domestic reverse charge purchases in the tax preview.",

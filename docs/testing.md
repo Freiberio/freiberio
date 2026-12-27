@@ -124,6 +124,8 @@ BANK_TEST_MATRIX=1 BANK_TEST_HISTORY=1 node --import tsx tests/browser/bank-brow
 BANK_TEST_MATRIX=1 BANK_TEST_STOCK=1 node --import tsx tests/browser/bank-browser.ts
 BANK_TEST_MATRIX=1 BANK_TEST_IMPORTS=1 node --import tsx tests/browser/bank-browser.ts
 BANK_TEST_MATRIX=1 BANK_TEST_INCOME=1 node --import tsx tests/browser/bank-browser.ts
+BANK_TEST_MATRIX=1 BANK_TEST_VAT=1 node --import tsx tests/browser/bank-browser.ts
+BANK_TEST_MATRIX=1 BANK_TEST_VAT=sales node --import tsx tests/browser/bank-browser.ts
 BANK_TEST_MATRIX=1 BANK_TEST_LOCALE=en node --import tsx tests/browser/bank-browser.ts
 BANK_TEST_MATRIX=1 BANK_TEST_LOCALE=de node --import tsx tests/browser/bank-browser.ts
 BANK_TEST_MATRIX=1 BANK_TEST_SPLITS=1 node --import tsx tests/browser/bank-browser.ts
@@ -131,11 +133,15 @@ BANK_TEST_MATRIX=1 BANK_TEST_DRAWERS=1 node --import tsx tests/browser/bank-brow
 BANK_TEST_MATRIX=1 BANK_TEST_UX=after node --import tsx tests/browser/bank-browser.ts
 ```
 
+For [sales VAT timing](accounting.md#vat-reporting-period), run `node --import tsx tests/unit/sale-vat-period.test.ts`. Check the taxable base and collected VAT by period, annual totals and pending reviews. Try a forged VAT day, a corrected receipt, an EU service in another quarter and a GBP receipt converted later. Restore an older inconsistent decision and verify the source, match and history after explicit reconfirmation.
+
+The two VAT browser runs cover yearly, quarterly, monthly and unset filing frequency. `BANK_TEST_VAT=1` checks [direct income](../tests/browser/bank-categorisation-browser.ts), including switching treatment and correcting a historical period flagged in the expanded bank row. `BANK_TEST_VAT=sales` opens [one allocated invoice](../tests/browser/sale-vat-period-browser.ts). Check that its period is read-only, confirmation needs the first cash VAT acknowledgement, an unsupported receipt year blocks confirmation and the decrypted result uses 10 December. The mobile cases start with a restored DE-2026.2 January marker. They check the warning and archived decision after reconfirmation. `BANK_TEST_HISTORY=1` checks [filing-year and exact-date settings](../tests/browser/settings-history-browser.ts). Compare [tax history](../tests/unit/tax-history.test.ts) and [concurrent edits](../tests/unit/form-conflicts.test.ts) for scheduled and backdated changes.
+
 The [CSV import check](../tests/browser/imports-browser.ts) rejects one encrypted save before storage, checks that the preview remains open and retries it. The decrypted fixture must contain one account, profile, row and batch. It then reloads and tests overlapping imports, profile edits and batch reversal. This simulates a refused save. A lost acknowledgement after a successful write is a [separate recovery case](codebase-review.md).
 
 The [historical stock check](../tests/browser/stock-browser.ts) uses a [fictional version 6 backup](../tests/fixtures/legacy-stock.json) created before the category was retired. It filters a mixed expense by its second line and checks that the original category stays visible without becoming available on another line.
 
-The [dated settings browser check](../tests/browser/settings-history-browser.ts) saves address and VAT changes, checks date boundaries and manual overrides, and compares issued invoices, ledger and time records after an encrypted round trip. See [workspace screens](#workspace-screens) for project filters and sidebar shortcuts.
+The [dated settings browser check](../tests/browser/settings-history-browser.ts) cancels and then saves a new year's filing frequency and tax number together. It changes VAT status and frequency on an exact date, checks expense defaults either side and preserves an explicit override. Compare issued invoices, ledger and time records after the encrypted round trip. The [history tests](../tests/unit/tax-history.test.ts) also switch from quarterly to monthly to yearly and back, check totals and restore a future choice that temporarily matches the preceding year. See [workspace screens](#workspace-screens) for project filters and sidebar shortcuts.
 
 The [categorisation scenarios](../tests/browser/bank-categorisation-browser.ts) use a [fictional workspace](../tests/fixtures/bank-categorisation.ts). They exercise desktop keyboard controls, mobile touch, the Wolkenpost split, an instalment with two bank links, the converted invoice payment, failed saves, filters, partial balances and stale Undo. Set `BANK_TEST_SHORTCUTS=1` to run just these scenarios. The broader suite also covers category browsing, Escape and focus, statement imports, tax review and backup restoration. The [accounting](../tests/unit/accounting.test.ts) and [sterling](../tests/unit/sterling.test.ts) tests compare posting totals before and after changes.
 

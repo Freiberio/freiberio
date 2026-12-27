@@ -22,6 +22,7 @@ import {
 import { ExportHelp, IncomeStatus, IncomeVat } from "./income-fields";
 import { type BankTransaction } from "@/lib/bank";
 import { useLanguage } from "./language-provider";
+import { CashVatAcknowledgement, SaleVatPeriod } from "./sale-vat";
 import { VatPeriodField } from "./vat-period-field";
 import { useUnsavedChanges } from "./navigation";
 import { DrawerActions } from "./dialog";
@@ -77,8 +78,18 @@ export function useDirectClassification(
         confirmed: false,
       },
   );
-  const [draftEntry, update] = useState(initialEntry);
-  const [incomeDay, setIncomeDay] = useState(initialEntry.vatDate ?? row.date);
+  const [draftEntry, setDraftEntry] = useState(initialEntry);
+  // A category change can temporarily hide the service or receipt input.
+  // classificationReview removes unrelated dates from the command only.
+  function update(entry: Classification) {
+    setDraftEntry((previous) => ({ ...previous, ...entry }));
+  }
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [incomeDay, setIncomeDay] = useState(
+    initialEntry.kind === "export" || initialEntry.kind === "domestic"
+      ? initialEntry.vatDate ?? row.date
+      : row.date,
+  );
   const [validAmount, setValidAmount] = useState(true);
   const review = classificationReview(row, b, initialEntry, draftEntry, {
     incomeDay,
@@ -86,6 +97,7 @@ export function useDirectClassification(
     validAmount,
   });
   const { entry, personal, maximum } = review;
+  const needsAcknowledgement = review.cash && !b.cashVatAcknowledged && !review.preserved;
   useUnsavedChanges(
     active && review.edited && !actions.busy,
     t("Discard unsaved changes?"),
@@ -103,6 +115,7 @@ export function useDirectClassification(
   const save = (entry: Classification | null) =>
     actions.save({
       action: "classify",
+      ...(entry?.confirmed && needsAcknowledgement && acknowledged ? { acknowledgeCashVat: true } : {}),
       revision: b.revision,
       bankId: row.id,
       entry,
@@ -121,14 +134,16 @@ export function useDirectClassification(
   );
 
   function reset() {
-    update(initialEntry);
+    setDraftEntry(initialEntry);
     setNeedsType(false);
-    setIncomeDay(initialEntry.vatDate ?? row.date);
+    setAcknowledged(false);
+    setIncomeDay(initialEntry.kind === "export" || initialEntry.kind === "domestic"
+      ? initialEntry.vatDate ?? row.date : row.date);
     setValidAmount(true);
   }
 
   function startIncome() {
-    update({
+    setDraftEntry({
       ...initialEntry,
       kind: incomeKind,
       vatMinor: null,
@@ -141,6 +156,9 @@ export function useDirectClassification(
 
   return {
     ...review,
+    acknowledged,
+    setAcknowledged,
+    needsAcknowledgement,
     initialEntry,
     saved: c,
     remaining,
@@ -183,6 +201,11 @@ export function DirectClassification({
     remaining,
     needsType,
     showPeriod,
+    cash,
+    eu,
+    acknowledged,
+    setAcknowledged,
+    needsAcknowledgement,
     personal,
     maximum,
     valid,
@@ -202,7 +225,7 @@ export function DirectClassification({
   const money = (value: number) => formatCurrency(value, row.currencyCode);
   const editingPersonal = personal && outgoing;
   const split = !!summary;
-  const sales = entry.kind === "standard" || entry.kind === "reduced";
+  const canConfirm = !!preview && !preview.reason && (!needsAcknowledgement || acknowledged);
   return (
     <form
       id={formId}
@@ -216,7 +239,7 @@ export function DirectClassification({
           !preview ||
           preserved ||
           actions.busy ||
-          (confirmed && preview.reason)
+          (confirmed && !canConfirm)
         )
           return;
         void save({ ...entry, confirmed });
@@ -325,16 +348,36 @@ export function DirectClassification({
       )}
       {showPeriod && (
         <div className="finance-grid income-vat">
-          <VatPeriodField
-            settings={data}
-            value={entry.vatDate}
-            original={initialEntry.vatDate}
-            reference={row.date}
-            suggestion={row.date}
-            source="bank"
-            onChange={setIncomeDay}
-          />
-          {sales && (
+          {cash || eu ? (
+            <>
+              <label>
+                {t(eu ? "EU service completed" : "Original payment received")}
+                <input
+                  type="date"
+                  required={cash}
+                  value={entry.vatDate ?? ""}
+                  onChange={(event) => {
+                    const day = event.target.value;
+                    update(eu
+                      ? { ...entry, serviceDate: day || undefined }
+                      : { ...entry, receivedOn: day });
+                  }}
+                />
+              </label>
+              <SaleVatPeriod data={data} date={entry.vatDate} service={eu} previous={initialEntry.vatDate} />
+            </>
+          ) : (
+            <VatPeriodField
+              settings={data}
+              value={entry.vatDate}
+              original={initialEntry.vatDate}
+              reference={row.date}
+              suggestion={row.date}
+              source="bank"
+              onChange={setIncomeDay}
+            />
+          )}
+          {cash && (
             <IncomeVat
               key={entry.kind}
               kind={entry.kind}
@@ -367,6 +410,9 @@ export function DirectClassification({
             }}
           />
         )}
+      {needsAcknowledgement && preview && !preview.reason && (
+        <CashVatAcknowledgement checked={acknowledged} change={setAcknowledged} />
+      )}
       {preview?.reason && (
         <p className="posting-warning">{t(reviewMessage(preview.reason))}</p>
       )}
@@ -383,7 +429,7 @@ export function DirectClassification({
           actions={actions}
           form={formId}
           disabled={actions.busy || !valid}
-          eligible={!!preview && !preview.reason}
+          eligible={canConfirm}
           confirmed={preserved}
           advancesBatch={
             !!actions.skip && (!outgoing || entry.amount === maximum)

@@ -3,6 +3,7 @@
  * These decisions use the draft snapshot. The ledger rechecks the final command.
  */
 
+import { cashSale, matchesVatDate } from "./accounting/2026/sale-timing";
 import { directPreview } from "./accounting";
 import type { BankTransaction } from "./bank";
 import {
@@ -163,8 +164,8 @@ export function relatedConversions(data: Finance, row: BankTransaction) {
 }
 
 /**
- * Use the booking day as a proposed period only for applicable income.
- * Suggesting the date alone must not trigger a discard prompt. Personal
+ * Propose the original receipt or service date for automatic periods.
+ * Suggesting a date alone must not trigger a discard prompt. Personal
  * shares can use only the amount left after existing payment links.
  */
 export function classificationReview(
@@ -190,27 +191,39 @@ export function classificationReview(
     ["standard", "reduced", "eu", "domestic", "export"].includes(
       draftEntry.kind,
     );
-  const entry = showPeriod ? { ...draftEntry, vatDate: incomeDay } : draftEntry;
-  const edited =
-    !needsType &&
-    !sameClassification(
-      entry,
-      showPeriod && !initialEntry.vatDate
-        ? { ...initialEntry, vatDate: row.date }
-        : initialEntry,
-    );
+  const cash = showPeriod && cashSale(draftEntry.kind);
+  const eu = showPeriod && draftEntry.kind === "eu";
+  const entry = { ...draftEntry };
+  // Hidden source dates stay in the local draft only. A period chosen for
+  // another treatment must never become a fabricated receipt or service.
+  if (!cash || entry.receivedOn === row.date) delete entry.receivedOn;
+  if (!eu) delete entry.serviceDate;
+  if (cash) entry.vatDate = entry.receivedOn ?? row.date;
+  else if (eu) entry.vatDate = entry.serviceDate ?? null;
+  else if (showPeriod) entry.vatDate = incomeDay;
+  const initial = cash || eu
+    ? { ...initialEntry, vatDate: entry.vatDate }
+    : showPeriod && !initialEntry.vatDate
+      ? { ...initialEntry, vatDate: row.date }
+      : initialEntry;
+  const edited = !needsType && !sameClassification(entry, initial);
   const personal = entry.kind === "personal";
   const maximum = personalLimit(row, ledger.matches);
   const valid =
     !needsType &&
     validAmount &&
     entry.amount > 0 &&
+    (!cash || !!entry.vatDate) &&
     (!personal || entry.amount <= maximum);
   const preview = valid ? directPreview(entry, row, entry.status) : null;
-  const preserved = initialEntry.confirmed && !edited && valid;
+  // A historical period may need review even when no field has been edited.
+  const preserved = initialEntry.confirmed && !edited && valid &&
+    ((!cash && !eu) || (!!entry.vatDate && matchesVatDate(initialEntry, entry.vatDate)));
   return {
     entry,
     showPeriod,
+    cash,
+    eu,
     edited,
     personal,
     maximum,

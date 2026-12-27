@@ -42,7 +42,7 @@ import {
   vatFrequencyOptions,
   type CurrencyCode,
 } from "@/lib/billing";
-import { hasSettings, profileOn, type DatedSection } from "@/lib/profile-history";
+import { hasMidyearFrequency, hasSettings, profileOn, type DatedSection } from "@/lib/profile-history";
 import { berlinDay } from "@/lib/invoice-number";
 import { BusinessScope } from "./business-scope";
 import { InvoiceSettings } from "./invoice-settings";
@@ -111,6 +111,8 @@ const ProfileContext = createContext<{
   profiles: Record<DatedSection, BusinessProfile>;
   reload: (section: ProfileSection) => Promise<void>;
   dates: Record<DatedSection, string>;
+  exactTaxDate: boolean;
+  setExactTaxDate: (exact: boolean) => void;
   selectDate: (section: DatedSection, date: string) => void;
   dirtySections: ProfileSection[];
   feedback: SectionFeedback;
@@ -143,6 +145,7 @@ export function BusinessProfileForm({
     details: emptyBusinessProfile,
     tax: emptyBusinessProfile,
   });
+  const [exactTaxDate, setExactTaxDate] = useState(false);
   const [dates, setDates] = useState({ tax: "", details: "" });
   const [baseline, setBaseline] = useState(() => toDraft(null));
   const [error, setError] = useState("");
@@ -305,6 +308,17 @@ export function BusinessProfileForm({
       });
       return;
     }
+    const annualFrequency = section === "tax" && !exactTaxDate &&
+      draft.vatFrequency !== baseline.vatFrequency;
+    if (annualFrequency) {
+      const year = (effectiveFrom || berlinDay()).slice(0, 4);
+      if (hasMidyearFrequency(profiles.tax, year)) {
+        report({ error: "This year already has a frequency change. Use the exact date to edit it." });
+        return;
+      }
+      if (!window.confirm(t("Change VAT frequency from January {year}? Earlier years and recorded payment dates stay unchanged.", { year })))
+        return;
+    }
     report("saving");
     try {
       const response = await writeLocal("business-profile", {
@@ -312,6 +326,10 @@ export function BusinessProfileForm({
         fields,
         effectiveFrom,
         original: sectionValues(baseline, section),
+        ...(annualFrequency && {
+          annualFrequency: true,
+          originalTaxHistory: profiles.tax.history?.tax,
+        }),
       });
       if (response.status === 401) {
         window.location.assign("/signin");
@@ -397,6 +415,8 @@ export function BusinessProfileForm({
           profiles,
           reload,
           dates,
+          exactTaxDate,
+          setExactTaxDate,
           selectDate,
           dirtySections,
           feedback,
@@ -412,30 +432,67 @@ export function BusinessProfileForm({
 }
 
 /**
- * Allow a blank start date for initial settings. Require an effective date when
- * changing an already configured section.
+ * Frequency changes normally begin in January. Keep exact dates available for
+ * mid-year changes, business details and editing specific saved versions.
  */
 function ProfileDates({ section }: { section: DatedSection }) {
   const { t, formatDay } = useLanguage();
-  const { profiles, dates, selectDate } = useContext(ProfileContext)!;
+  const { profiles, dates, selectDate, exactTaxDate, setExactTaxDate } = useContext(ProfileContext)!;
   const profile = profiles[section];
   const versions = profile.history?.[section];
   const date = dates[section];
   const configured = hasSettings(profile, section);
   const today = berlinDay();
+  const year = (date || today).slice(0, 4);
+  const annual = section === "tax" && !exactTaxDate;
+  const currentYear = today.slice(0, 4);
+  const years = [...new Set([
+    year, currentYear, String(Number(currentYear) - 1), String(Number(currentYear) + 1),
+    ...(versions ?? []).flatMap((version) => version.from ? [version.from.slice(0, 4)] : []),
+  ])].sort();
   return (
     <div className="profile-dates">
-      <label>
+      {annual && (
+        <label>
+          {t("Tax year")}
+          <select value={year} onChange={(event) => {
+            const next = event.target.value;
+            selectDate(section, next === currentYear ? today : next + "-01-01");
+          }}>
+            {years.map((value) => <option key={value}>{value}</option>)}
+          </select>
+        </label>
+      )}
+      {!annual && <label>
         {t("Effective from")}
         <input type="date" name="effectiveFrom" value={date} required={configured}
           onChange={(event) => selectDate(section, event.target.value)} />
-      </label>
+      </label>}
+      {section === "tax" && (
+        <button type="button" className="expense-link"
+          onClick={() => {
+            setExactTaxDate(annual);
+            if (!annual) selectDate("tax", year === currentYear ? today : year + "-01-01");
+          }}>
+          {t(annual ? "Use an exact date" : "Use tax year")}
+        </button>
+      )}
       <p className="field-note">
-        {!configured && !date
+        {annual && (
+          <>
+            {hasMidyearFrequency(profile, year)
+              ? t("This year already has a frequency change. Use the exact date to edit it.")
+              : t("Filing frequency applies from January {year} until changed.", { year })}{" "}
+            {date
+              ? t("Other tax details apply from {date}.", { date: formatDay(date) })
+              : t("Other tax details apply to all dates.")}
+          </>
+        )}
+        {!annual && (!configured && !date
           ? t("Leave blank to use these settings for all dates.")
-          : t("Changes apply from this date until the next saved change. Saved transactions and issued invoices stay as they are.")}
+          : t("Changes apply from this date until the next saved change. Saved transactions and issued invoices stay as they are."))}
       </p>
-      {date && date !== today && (
+      {!annual && date && date !== today && (
         <p className="field-note">
           {t("Showing settings for {date}.", { date: formatDay(date) })}{" "}
           <button type="button" className="expense-link" onClick={() => selectDate(section, today)}>
@@ -451,7 +508,10 @@ function ProfileDates({ section }: { section: DatedSection }) {
               <li key={from ?? "baseline"}>
                 {from ? (
                   <button type="button" className="expense-link"
-                    onClick={() => selectDate(section, from)}>
+                    onClick={() => {
+                      if (section === "tax") setExactTaxDate(true);
+                      selectDate(section, from);
+                    }}>
                     {formatDay(from)}
                   </button>
                 ) : <span>{t("Before the first change")}</span>}
@@ -659,6 +719,12 @@ export function BusinessProfileFields({
                 "Choose your VAT status. You set the VAT treatment separately on each invoice.",
               )}
             </p>
+            {draft.vatStatus === "REGULAR" && (
+              <div className="field-note">
+                <strong>{t("Cash-based VAT accounting (Istversteuerung)")}</strong>{" "}
+                {t("Freiberio uses the original payment date for ordinary taxable sales. Check that your business may use Istversteuerung.")}
+              </div>
+            )}
             <label>
               {t("VAT frequency")}
               <SelectField

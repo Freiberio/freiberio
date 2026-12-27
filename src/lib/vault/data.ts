@@ -5,7 +5,8 @@
  */
 
 import { z } from "zod";
-import { profileOn, saveProfileHistory } from "../profile-history";
+import { berlinDay } from "../invoice-number";
+import { hasMidyearFrequency, profileOn, saveProfileHistory } from "../profile-history";
 import {
   parseWorkspaceBackup,
   type WorkspaceBackup,
@@ -189,7 +190,11 @@ export function writeData(
         updatedAt: new Date().toISOString(),
       };
       const saved = data.businessProfile;
-      saveProfileHistory(current, saved, section, effectiveFrom);
+      const annualFrequency = body.annualFrequency === true;
+      if (annualFrequency && (section !== "tax" ||
+          hasMidyearFrequency(current, (effectiveFrom ?? berlinDay()).slice(0, 4))))
+        invalid("This year already has a frequency change. Use the exact date to edit it.");
+      saveProfileHistory(current, saved, section, effectiveFrom, annualFrequency);
       if (!saved.logo) delete saved.logo;
       if (saved.numbering) {
         if (current.numbering && saved.numbering.next < current.numbering.next)

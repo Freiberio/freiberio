@@ -1,6 +1,6 @@
 # Codebase review and follow-up priorities
 
-Reviewed 25–26 December 2026 against the development version with payload format 8 and tax rules DE-2026.2. Resolved findings retain the original failure and link to regression tests. Open findings still need decisions or evidence. The [release plan](development-backlog.md#release-plan) tracks readiness for real data.
+Reviewed 25–27 December 2026 against the development version with payload format 8 and tax rules DE-2026.2 and DE-2026.3. Resolved findings retain the original failure and link to regression tests. Open findings still need decisions or evidence. The [release plan](development-backlog.md#release-plan) tracks readiness for real data.
 
 Record defects found during the refactoring here. The [complexity reduction plan](complexity-reduction-plan.md#after-p7--review-the-documented-bugs) schedules a review of open findings after P7. The priorities below describe the urgency of each finding independently of the refactoring phases.
 
@@ -32,19 +32,27 @@ A lock cannot retract a PUT already sent. [Checking uncertain outcomes](#ownersh
 
 ### Financial decisions
 
-1. **A December sale can be confirmed in Q1.** Start with `allocate(receivables([10000], [11900]), 0, 11900)` from [receivables](../tests/fixtures/receivables.ts). The service ends 1 December, issue is 2 December and payment is 10 December 2026. In Tax review open the €119 payment and select Q1 2026. [The period field](../src/components/vat-period-field.tsx) offers to return to the suggested Q4. **Complete tax review** still succeeds and saves 1 January as the period marker.
+1. **P0.4 · Fixed 27 December 2026.** A December sale could be confirmed in Q1 with no pending review. [Sales VAT timing](#vat-reporting-periods) now follows the applicable event. Conflicting saved decisions stay available for review.
 
-   [summary](../src/lib/accounting/reporting.ts) puts €100 at UStVA Kz 81 in Q1 and none there in Q4. EÜR retains the December payment. [taxOverview](../src/lib/tax-overview.ts) returns `incomplete: false`. [invoicePreview and directPreview](../src/lib/accounting/2026/income.ts) accept the selected date within the year. The GBP path restricts the month. [Period options](../src/lib/vat-period.ts) deliberately allow manual choices.
-
-   **Next** — Treat this as a possible missing check. Establish which exceptions require a reason or block confirmation. Test ordinary sales, overrides, changes of frequency and restored decisions against [VAT period](../tests/unit/vat-period.test.ts) and [overview cases](../tests/unit/tax-overview.test.ts). Preserve legitimate differences between payment and VAT dates.
-
-2. **Currency support depends on which side is foreign.** Reproduced with the same €119 invoice and a USD 130.90 credit on 10 December. Use [recordInvoiceReceipt](../src/lib/vault/bank-sales.ts) with a manual rate of 1.10 USD/EUR, same-day conversion and zero USD fee. Confirm for 2 December with no valuations. The EUR payment passes the ordinary sale checks, posts €100 plus €19 and leaves no pending review. [invoicePreview](../src/lib/accounting/2026/income.ts) selects the foreign path by payment currency. No separate foreign balance valuation follows from that confirmation.
+2. **P0.5 · Currency support depends on which side is foreign.** Reproduced with the €119 invoice from the [period review](#vat-reporting-periods) and a USD 130.90 credit on 10 December. Use [recordInvoiceReceipt](../src/lib/vault/bank-sales.ts) with a manual rate of 1.10 USD/EUR, same-day conversion and zero USD fee. Use the 10 December receipt date, acknowledge cash VAT and confirm with no valuations. The EUR payment passes the ordinary sale checks, posts €100 plus €19 and leaves no pending review. [invoicePreview](../src/lib/accounting/2026/income.ts) selects the foreign path by payment currency. No separate foreign balance valuation follows from that confirmation.
 
    **Next** — Decide what the preview can claim for each invoice and bank currency pair. Test both directions, retained foreign balances, fees and reversals alongside [sterling](../tests/unit/sterling.test.ts). Have a tax professional review the [2026 line choices](accounting.md#confirming-a-gbp-receipt-in-2026), timing, reverse charge, assets and year-end rent against original documents and forms.
 
-3. **Corrections lack a complete tax history.** [invoiceBalances](../src/lib/ledger.ts) can show credit after cancellation. [taxOverview](../src/lib/tax-overview.ts) treats any adjustment in the ledger as a reason for incompleteness, including an address correction, without narrowing by report year. The system has no filed snapshot or period lock. A live estimate can change after a correction or restore.
+3. **P0.6 · Corrections lack a complete tax history.** [invoiceBalances](../src/lib/ledger.ts) can show credit after cancellation. [taxOverview](../src/lib/tax-overview.ts) treats any adjustment in the ledger as a reason for incompleteness, including an address correction, without narrowing by report year. The system has no filed snapshot or period lock. A live estimate can change after a correction or restore.
 
    **Next** — Decide the effect of each adjustment on each return. Trace a paid cancellation, a later refund, an address correction and a replacement across a year boundary. Compare the original, correction and net amount per source. Extend [adjustment tests](../tests/unit/invoice-adjustments.test.ts) before the [submission work](accounting.md#period-locks-and-corrections).
+
+#### VAT reporting periods
+
+**Original failure under DE-2026.2.** For a €119 domestic sale completed on 1 December, issued on 2 December and paid on 10 December 2026, the period selector could store 1 January. This moved €100 taxable base (Kz 81) and €19 VAT from Q4 to Q1. Annual Kz 177, EÜR and the empty review queue gave no indication of the error. A later frequency change could display that quarter marker as January.
+
+**DE-2026.3.** [Sales timing](../src/lib/accounting/2026/sale-timing.ts) and [ledger validation](../src/lib/ledger-validation.ts) enforce the [2026 policy](accounting.md#vat-reporting-period). Ordinary 19% and 7% payments use the original receipt day. Qualifying EU B2B services use completion in both EUR and GBP. Direct entries carry any corrected receipt day or required service day separately. Changing [filing frequency](accounting.md#dated-business-settings) leaves the ledger intact. Purchases keep their [own timing tests](../tests/unit/accounting.test.ts).
+
+**Settings regressions.** Saving a frequency and a tax number together on 1 January must keep both edits. If 2027 was already set to yearly, changing 2026 first to yearly and then to monthly must preserve the 2027 choice. [Profile history](../src/lib/profile-history.ts) keeps that boundary. The [history tests](../tests/unit/tax-history.test.ts) cover restore and backdated changes. The [settings browser test](../tests/browser/settings-history-browser.ts) also cancels a save and checks the untouched encrypted data.
+
+**Check older workspaces.** Restore accepts the old rule and date. The active preview excludes the whole sale if the recorded month conflicts or the required EU service date is absent. Inspect the original documents, correct the source if needed and explicitly reconfirm. The [regression cases](../tests/unit/sale-vat-period.test.ts) check the archived decision and surviving match. The [browser checks](../tests/browser/sale-vat-period-browser.ts) verify the stored result after decryption. For [direct income](../tests/browser/bank-categorisation-browser.ts) the expanded bank row must show the pending review even when the ledger retains a historical confirmation.
+
+**Limits.** The app cannot verify permission for cash VAT or detect an earlier receipt in an untracked account. Outstanding special sales can need reporting before receipt. A single payment with conflicting timing rules stays pending. Review these cases independently. Previously filed returns still need a separate [correction process](accounting.md#period-locks-and-corrections).
 
 ### Ownership, recovery and deployment
 

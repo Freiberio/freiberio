@@ -565,6 +565,7 @@ test("EUR invoice confirmation uses the full issued sale, excludes fee and does 
   assert.deepEqual(summary(finance(paid), "").fields, []);
   const confirm = {
     action: "reviewSale",
+    acknowledgeCashVat: true,
     revision: 2,
     id: paid.ledger!.conversions[0].id,
     vatDate: date,

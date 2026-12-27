@@ -381,12 +381,12 @@ test("instalments assign the rounding cent to its bank row and reopen after reve
     { changes: saleRecords, undo: true },
   );
   assert.deepEqual(fields(paid), []);
-  const vatDate = "2026-12-02";
+  const vatDate = first.date;
   for (const { id } of paid.ledger!.conversions) {
     paid = save(
       paid,
-      { action: "reviewSale", id, confirmed: true, vatDate, valuations: [] },
-      { changes: ["conversions"], history: [["reviewSale", id]], undo: true },
+      { action: "reviewSale", acknowledgeCashVat: true, id, confirmed: true, vatDate, valuations: [] },
+      { changes: paid.ledger!.cashVatAcknowledged ? ["conversions"] : ["conversions", "cashVatAcknowledged"], history: [["reviewSale", id]], undo: true },
     );
   }
 
@@ -527,7 +527,7 @@ test("a rejected review preserves Undo, but a reloaded ledger with the same revi
   assert.throws(
     () =>
       bankWrite(backup, {
-        action: "reviewSale",
+        action: "reviewSale", acknowledgeCashVat: true,
         id: backup.ledger!.conversions[0].id,
         revision: undo.revision,
         confirmed: true,

@@ -1,5 +1,5 @@
 /**
- * @file DE-2026.2 recognition of GBP invoice receipts and their linked fees.
+ * @file DE-2026.3 recognition of GBP invoice receipts and their linked fees.
  * exchange.ts owns the rate arithmetic. This module decides which valuations
  * qualify and when the receipt, VAT and difference reach the worksheets.
  * See docs/accounting.md#confirming-a-gbp-receipt-in-2026.

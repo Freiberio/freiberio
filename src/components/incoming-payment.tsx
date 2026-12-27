@@ -187,7 +187,7 @@ export function Incoming({
         <>
           <div className="finance-grid">
             <label>
-              {t("Payment date")} · {invoice.currency}
+              {t(fx ? "Original payment received" : "Payment date")} · {invoice.currency}
               <input
                 type="date"
                 value={date}

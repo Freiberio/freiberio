@@ -97,14 +97,14 @@ export async function execute(book: Practice, account: string, step: Action) {
         direction: "eurPerUnit", rate: incomeRate, source: "Fictional receipt quote" });
       if (vatRate) valuations.push({ currency: "GBP", purpose: "vat", date: vatDate,
         direction: "unitsPerEur", rate: vatRate, source: "Fictional monthly quote" });
-      book.save("bank", { action: "reviewSale", id: sale.id, confirmed: step.confirm, vatDate, valuations,
+      book.save("bank", { action: "reviewSale", acknowledgeCashVat: true, id: sale.id, confirmed: step.confirm, vatDate, valuations,
         ...(paid && { payment: { date: paid, conversionDate: cross ? sale.date : paid, source: sale.source } }),
         ...(paid && cross && { fxReviewed: true }) });
       break;
     }
     case "classify": {
       const row = transaction(book, step.reference);
-      book.save("bank", { action: "classify", bankId: row.id,
+      book.save("bank", { action: "classify", acknowledgeCashVat: true, bankId: row.id,
         entry: { id: crypto.randomUUID(), bankId: row.id, kind: step.kind, reference: step.reference,
           status: profileOn(profile, row.date).vatStatus, amount: Math.abs(row.amountMinor),
           vatMinor: step.vat ?? null, vatDate: step.vatDate ?? null, confirmed: step.confirm } });

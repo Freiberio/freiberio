@@ -307,10 +307,10 @@ export function yearChecks(item: AnnualCase, journal = sources(item)) {
     }
     assert.deepEqual(report.pending.flatMap((p) => p.reasons), []);
     assert.equal(report.toClassify.length, 0);
-    const vatChecks = bills.filter((b) => outstanding.has(b.invoice) && b.vatReason !== "SMALL_BUSINESS");
+    const vatChecks = bills.filter((b) => outstanding.has(b.invoice) && b.vatReason && b.vatReason !== "SMALL_BUSINESS");
     assert.equal(report.invoiceChecks, vatChecks.length);
     assert.equal(report.incomplete, vatChecks.length > 0);
-    if (outstanding.size) assert.equal(annualBalance(report, "0").balance, null);
+    if (vatChecks.length) assert.equal(annualBalance(report, "0").balance, null);
     assert.deepEqual(report.income.totals, months[month - 1].yearToDate, label + " cumulative EÜR month " + month);
     if (month === period?.end) checkPeriod(data, period.id);
   }

@@ -204,6 +204,10 @@ export const classificationSchema = z.strictObject({
   status: expenseSchema.shape.status,
   amount: positive,
   kind: z.enum(values(directTypes)),
+  // Direct income has no separate payment or invoice. Preserve an earlier
+  // receipt or EU service date independently of the imported bank facts.
+  receivedOn: date.optional(),
+  serviceDate: date.optional(),
   reference: text,
   vatDate: date.nullable(),
   vatMinor: money.nullable(),
@@ -228,6 +232,8 @@ export function sameClassification(a: Classification, b: Classification) {
     a.kind === b.kind &&
     a.status === b.status &&
     a.reference === b.reference &&
+    a.receivedOn === b.receivedOn &&
+    a.serviceDate === b.serviceDate &&
     a.vatDate === b.vatDate &&
     a.vatMinor === b.vatMinor &&
     a.conversionId === b.conversionId
@@ -306,6 +312,7 @@ const historySchema = z.strictObject({
 const list = <T extends z.ZodType>(schema: T) => z.array(schema).max(100000);
 
 export const ledgerSchema = z.strictObject({
+  cashVatAcknowledged: z.literal(true).optional(),
   adjustments: list(adjustmentSchema).optional(),
   imports: list(importReceiptSchema).optional(),
   profiles: list(importProfileSchema).optional(),

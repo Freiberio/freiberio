@@ -1,5 +1,5 @@
 /**
- * @file DE-2026.2 direct bank classifications and invoice receipts. EUR
+ * @file DE-2026.3 direct bank classifications and invoice receipts. EUR
  * payments reuse the checks for direct entries before apportioning the frozen
  * invoice lines. A full GBP settlement goes through currency.ts instead.
  * See docs/accounting.md#amounts-and-instalments.
@@ -26,19 +26,23 @@ import {
   yearEndReview,
 } from "./eligibility";
 import { nearBoundary } from "./euer";
+import { cashSale, invoiceTiming, matchesVatDate } from "./sale-timing";
 import { collectedVatLine, collector, type Field } from "./forms";
 import { rules2026 as rules } from "./rules";
+
+type DirectSale = Pick<
+  Classification,
+  "kind" | "amount" | "reference" | "vatDate" | "vatMinor"
+>;
+type StatementRow = Pick<BankTransaction, "date" | "currencyCode" | "amountMinor">;
 
 /**
  * Translate a direct classification into 2026 form contributions or a blocking
  * reason. A transfer can reconcile a statement row without posting income or cost.
  */
-export function directPreview(
-  classification: Pick<
-    Classification,
-    "kind" | "amount" | "reference" | "vatDate" | "vatMinor"
-  >,
-  row: Pick<BankTransaction, "date" | "currencyCode" | "amountMinor">,
+export function previousDirectPreview(
+  classification: DirectSale,
+  row: StatementRow,
   status: Expense["status"],
 ) {
   const { euer, vat, entries } = collector();
@@ -82,9 +86,8 @@ export function directPreview(
   )
     return hold(checkTreatment);
   else {
-    // The 2026 EUR path accepts a manually chosen period within the year.
-    // It does not check the month against service or payment as the GBP
-    // path does. See docs/codebase-review.md#financial-decisions.
+    // DE-2026.2 accepted a manually chosen period. Keep that check for
+    // restoration. Current confirmations pass the source-date checks below.
     if (!classification.reference || !classification.vatDate)
       return hold("Check the document and VAT reporting period.");
     if (nearBoundary(row.date)) return hold(yearEndReview);
@@ -122,7 +125,7 @@ export function directPreview(
 }
 
 /**
- * Translate an issued line into the treatment used by directPreview. A saved
+ * Translate an issued line into the treatment used by the direct entries. A saved
  * reason takes precedence over its rate, including when the reason is unsupported.
  */
 function invoiceTreatment(line: SalesInvoice["lines"][number], country: string) {
@@ -141,7 +144,7 @@ function invoiceTreatment(line: SalesInvoice["lines"][number], country: string) 
  * @param amountPreviouslyPaid - Minor units allocated to this invoice before the current
  *   payment. The order determines which share receives a rounding cent.
  */
-export function invoicePreview(
+export function previousInvoicePreview(
   invoice: SalesInvoice,
   payment: Payment,
   conversion: Conversion,
@@ -200,7 +203,7 @@ export function invoicePreview(
     }
 
     if (!kind || line.net <= 0) return hold(checkTreatment);
-    const preview = directPreview(
+    const preview = previousDirectPreview(
       {
         kind,
         amount: line.net + line.vat,
@@ -224,7 +227,7 @@ export function invoicePreview(
     const tax =
       ratio(sharesAfter[index], line.vat, weights[index].gross) -
       ratio(sharesBefore[index], line.vat, weights[index].gross);
-    // directPreview validates the original line. Only the receipt share is posted.
+    // The shared calculation validates the original line. Only the receipt share is posted.
     for (const entry of preview.entries)
       entries.push({
         ...entry,
@@ -233,4 +236,48 @@ export function invoicePreview(
       });
   }
   return { entries, reason: null };
+}
+
+/**
+ * Keep the original bank row for reconciliation. Only a documented receipt
+ * correction on an ordinary sale changes the cash date used for both forms.
+ */
+export function directPreview(
+  classification: DirectSale &
+    Pick<Classification, "receivedOn" | "serviceDate" | "rule"> & { confirmed?: boolean },
+  row: StatementRow,
+  status: Expense["status"],
+) {
+  const cash = cashSale(classification.kind);
+  const eu = classification.kind === "eu";
+  const received = classification.receivedOn ?? row.date;
+  if ((classification.receivedOn && !cash) || (classification.serviceDate && !eu))
+    return hold(checkTreatment);
+  if (cash && !matchesVatDate(classification, received))
+    return hold("Review the VAT date against the original payment date.");
+  if (eu && (!classification.serviceDate ||
+      !matchesVatDate(classification, classification.serviceDate)))
+    return hold("Check the service completion date for this EU B2B sale.");
+  if (!supported(row.date)) return hold(unknownYear);
+  return previousDirectPreview(classification, { ...row, date: received }, status);
+}
+
+/** Apply the current sales timing rules before calculating any invoice share. */
+export function invoicePreview(
+  invoice: SalesInvoice,
+  payment: Payment,
+  conversion: Conversion,
+  bankCurrency: BankTransaction["currencyCode"],
+  amountPreviouslyPaid = 0,
+) {
+  if (!supported(payment.date) || !supported(invoice.date) || !supported(conversion.date))
+    return hold(unknownYear);
+  const timing = invoiceTiming(invoice);
+  if (timing === "mixed")
+    return hold("Review invoice lines with different VAT timing separately.");
+  if (timing === "receipt" && !matchesVatDate(conversion, payment.date))
+    return hold("Review the VAT date against the original payment date.");
+  if (timing === "service" && !matchesVatDate(conversion, invoice.serviceDate))
+    return hold("Check the service completion date for this EU B2B sale.");
+  return previousInvoicePreview(invoice, payment, conversion, bankCurrency, amountPreviouslyPaid);
 }

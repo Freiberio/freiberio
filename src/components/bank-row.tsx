@@ -50,6 +50,7 @@ type State = {
   amount: number;
   remaining: number;
   review: boolean;
+  directReview: boolean;
   missing: boolean;
   direct?: Classification;
   sales: InvoicePayment[];
@@ -681,7 +682,7 @@ export function BankRow({
                     )}
                     <small>
                       {t(
-                        direct.confirmed ? "Confirmed" : "Awaiting tax review",
+                        state.directReview ? "Awaiting tax review" : "Confirmed",
                       )}
                     </small>
                     {personalActions && (

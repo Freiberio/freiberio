@@ -111,9 +111,12 @@ export function Bank({
     const pendingExpenses = new Set(
       taxPending.filter((item) => item.kind === "expense").map((item) => item.id),
     );
-    const reviewMatches = new Set(
+    // Saved confirmations can be held by current timing rules. Keep a
+    // pending linked expense separate from the direct share of a split.
+    const pendingBank = new Set(
       taxPending.filter((item) => item.kind === "bank").map((item) => item.id),
     );
+    const pendingLinks = new Set<string>();
     const feeIds = new Map(
       b.conversions.map((c) => [c.paymentId, c.feeExpense]),
     );
@@ -128,7 +131,7 @@ export function Bank({
       const target = index.targets.get(match.paymentId);
       const feeId = feeIds.get(match.paymentId);
       if ((target?.kind === "expense" && pendingExpenses.has(target.target)) ||
-          (feeId && pendingExpenses.has(feeId))) reviewMatches.add(match.bankId);
+          (feeId && pendingExpenses.has(feeId))) pendingLinks.add(match.bankId);
     }
     const invoices = new Map(data.invoices.map((i) => [i.id, i]));
     const salesByRow = new Map<string, InvoicePayment[]>();
@@ -194,7 +197,8 @@ export function Bank({
                   "export",
                 ].includes(c.kind) &&
                 !c.reference),
-            review: reviewMatches.has(row.id),
+            directReview: pendingBank.has(row.id),
+            review: pendingBank.has(row.id) || pendingLinks.has(row.id),
             reference: c?.reference,
           },
         ];

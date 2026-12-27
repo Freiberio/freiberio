@@ -1,5 +1,5 @@
 /**
- * @file Scope and review reasons shared by the DE-2026.2 previews. Check
+ * @file Scope and review reasons shared by the DE-2026.3 previews. Check
  * dates against this release even if other years are registered. Rent has
  * a separate recognition-year check in euer.ts.
  */

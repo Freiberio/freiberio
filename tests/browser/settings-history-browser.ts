@@ -44,16 +44,53 @@ export async function checkSettingsHistory(
   await page.getByRole("group", { name: t("Tax details") }).waitFor();
   await checkScope();
   await page.getByText(t("Choose your VAT status. You set the VAT treatment separately on each invoice.")).waitFor();
-  await effective.fill("2026-12-01");
   const choose = async (label: Message, option: Message) => {
     await page.getByRole("combobox", { name: t(label), exact: true }).press("ArrowDown");
-    await page.getByRole("option").filter({ hasText: t(option) }).first().click();
+    // "jährliche" also appears in the description of monthly filing.
+    await page.getByRole("listbox").getByText(t(option), { exact: true }).click();
   };
+  assert.equal(await effective.count(), 0);
+  await page.getByText(t("Cash-based VAT accounting (Istversteuerung)"), { exact: true }).waitFor();
+  const year = page.getByRole("combobox", { name: t("Tax year"), exact: true });
+  const current = await year.inputValue();
+  const next = String(Number(current) + 1);
+  const number = field("taxNumber");
+  const originalNumber = await number.inputValue();
+  const before = await snapshot();
+  await year.selectOption(next);
+  await number.fill("123/456/98765");
+  await choose("VAT frequency", "Yearly");
+
+  // Cancel the year confirmation. Keep both edits in the form, but no
+  // revision, history or transaction should have been written.
+  page.once("dialog", async (dialog) => {
+    assert.ok(dialog.message().includes(next));
+    await dialog.dismiss();
+  });
+  await page.getByRole("button", { name: t("Save tax details"), exact: true }).click();
+  assert.deepEqual(await snapshot(), before);
+  assert.equal(await number.inputValue(), "123/456/98765");
+  page.once("dialog", async (dialog) => {
+    assert.ok(dialog.message().includes(next));
+    await dialog.accept();
+  });
+  await save("Save tax details");
+  const annual = (await snapshot()).businessProfile!;
+  assert.equal(profileOn(annual, next + "-01-01").vatFrequency, "YEARLY");
+  assert.equal(profileOn(annual, current + "-12-31").vatFrequency, "QUARTERLY");
+  assert.equal(profileOn(annual, next + "-01-01").taxNumber, "123/456/98765");
+  await year.selectOption(current);
+  assert.equal(await number.inputValue(), originalNumber);
+  await year.selectOption(next);
+  assert.equal(await number.inputValue(), "123/456/98765");
+  await page.getByRole("button", { name: t("Use an exact date") }).click();
+  await effective.fill("2026-12-01");
   await choose("VAT status", "Small business (Kleinunternehmer)");
+  assert.equal(await page.getByText(t("Cash-based VAT accounting (Istversteuerung)"), { exact: true }).count(), 0);
   await choose("VAT frequency", "Monthly");
   await save("Save tax details");
   await page.getByText(t("Settings history"), { exact: true }).click();
-  assert.equal(await page.locator(".profile-dates li").count(), 2);
+  assert.equal(await page.locator(".profile-dates li").count(), 3);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.BANK_TEST_SCREENSHOTS)
     await page.screenshot({ path: "/tmp/freiberio-history-" + locale + ".png", fullPage: true });
@@ -62,6 +99,10 @@ export async function checkSettingsHistory(
   const profile = stored.businessProfile!;
   assert.equal(profileOn(profile, "2026-11-30").vatFrequency, "QUARTERLY");
   assert.equal(profileOn(profile, "2026-12-01").vatFrequency, "MONTHLY");
+  assert.equal(profileOn(profile, "2026-12-01").vatStatus, "SMALL_BUSINESS");
+  assert.equal(profileOn(profile, "2026-12-01").taxNumber, originalNumber);
+  assert.equal(profileOn(profile, next + "-01-01").taxNumber, "123/456/98765");
+  assert.equal(profileOn(profile, next + "-01-01").vatFrequency, "YEARLY");
   assert.deepEqual(stored.invoices, original.invoices);
   assert.deepEqual(stored.ledger, JSON.parse(JSON.stringify(original.ledger)));
   assert.deepEqual(stored.entries, original.entries);

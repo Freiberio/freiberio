@@ -76,6 +76,8 @@ export function bankWrite(snapshot: WorkspaceBackup, input: unknown) {
       invalid(undoConflict, 409);
     const restoredLedger = data.ledger!;
     // Keep uploaded originals and the append-only audit history.
+    // A first confirmation can introduce an optional acknowledgement.
+    delete restoredLedger.cashVatAcknowledged;
     Object.assign(restoredLedger, inverse.prior);
     restoredLedger.revision++;
     archive(restoredLedger, command.token, "undo", {

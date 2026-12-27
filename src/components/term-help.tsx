@@ -17,11 +17,11 @@ const definitions = {
   ],
   serviceDate: [
     "Service completion date",
-    "Use the date you finished the work. For a service period, use its last day. For example, if you invoice in April for all of March, enter 31 March. Freiberio uses this date to suggest the VAT reporting period.",
+    "Enter the last day of the service period. For work completed in March and billed in April, enter 31 March. This date determines the VAT period for qualifying EU B2B services.",
   ],
   vatIncome: [
     "VAT reporting period",
-    "This is the return in which the sale appears. Freiberio suggests the service date for a matched invoice and the transaction date for other income. Check which applies to your VAT accounting method. If you already filed for that period, check whether you need to correct the return.",
+    "Check the reporting period for this special treatment against your records. Ordinary domestic sales use the original payment date. Qualifying EU B2B services use the completion date. If you already filed for this period, check whether a correction is needed.",
   ],
   vatValuation: [
     "VAT valuation",

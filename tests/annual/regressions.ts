@@ -291,7 +291,7 @@ function physicianChecks(item: AnnualCase, expenseTest: ExpenseTest) {
     }
     await book.restore();
     const report = taxOverview(finance(book.data), "Q4", item.expected.year);
-    assert.deepEqual(report.pending.map((p) => p.reasons), [["Check the tax treatment."], ["Check the tax treatment."]]);
+    assert.deepEqual(report.pending.map((p) => p.reasons), [["Check the tax treatment."], ["Review invoice lines with different VAT timing separately."]]);
     assert.deepEqual(report.income.totals, item.expected.income.totals);
     assert.deepEqual(report.annual?.totals, item.expected.annual!.totals);
     assert.equal(annualBalance(report, "0").balance, null);
@@ -455,24 +455,16 @@ function engineerChecks(engineer: AnnualCase, editedCalendar: Edit) {
     }), /Missing earlier import-statement for transfer/);
   });
 
-  test("backdating the engineer's July receipt for VAT fails June and July even with unchanged annual totals", async (t) => {
+  test("backdating VAT on the engineer’s July receipt is rejected before posting", async (t) => {
     t.mock.timers.enable({ apis: ["Date"] });
     const calendar = editedCalendar(({ activities }) => {
       const sale = activities.filter((a) => a.action === "confirm-sale").find((a) => a.reference === "inspection-6")!;
       sale.vatDate = engineer.expected.year + "-06-16";
     });
-    const { data } = await runScenario(calendar, { advance: (utc) => t.mock.timers.setTime(utc) });
-    const report = taxOverview(finance(data), "07", calendar.year);
-    assert.deepEqual(report.annual?.totals, engineer.expected.annual!.totals);
-    assert.deepEqual(report.income.totals, engineer.expected.income.totals);
-    const checks = yearChecks(engineer);
-    checks.checkPeriod(data, "05");
-    const field = engineer.reference.advance.standard;
-    const base = engineer.expected.months[5].invoices.flatMap((bill) => bill.payments)
-      .find((p) => p.source === "inspection-6")!.net;
-    assert.throws(() => checks.checkPeriod(data, "06"), new RegExp("06 UStVA Kz " + field + " .*difference " + base + " cents"));
-    assert.throws(() => checks.checkPeriod(data, "07"), new RegExp("07 UStVA Kz " + field + " .*difference -" + base + " cents"));
-    assert.throws(() => checks.checkYear(data), new RegExp("USt 2 A Kz " + engineer.reference.annual.standard + " sources, dates and amounts"));
+    await assert.rejects(
+      runScenario(calendar, { advance: (utc) => t.mock.timers.setTime(utc) }),
+      /confirm-sale .*Check payment amounts/,
+    );
   });
 
   test("one cent missing from an instalment is detected against the engineer's journal", async (t) => {
@@ -520,6 +512,7 @@ function architectChecks(architect: AnnualCase, editedCalendar: Edit, expenseTes
     const earlier = new Date(Date.parse(first.paid) - 86400000).toISOString().slice(0, 10);
     const changed = editedCalendar(({ activities }) => {
       activities.find((a) => a.action === "receive-payment")!.at = earlier + " 09:00";
+      activities.find((a) => a.action === "confirm-sale")!.vatDate = earlier;
     });
     const { data } = await runScenario(changed, { advance: (utc) => t.mock.timers.setTime(utc) });
     assert.equal(data.transactions?.find((r) => r.externalId === first.source)?.date, earlier);

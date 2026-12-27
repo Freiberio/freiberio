@@ -12,6 +12,7 @@ import {
   supported,
   type TaxReview,
 } from "./accounting";
+import { invoiceTiming } from "./accounting/2026/sale-timing";
 import { invoicePath } from "./routes";
 import { parseInteractiveAmount } from "./bank";
 import { invoiceBalances, type Finance } from "./ledger";
@@ -21,14 +22,15 @@ import { reportingRules, supportedYears } from "./tax-rules";
 export type TaxFields = ReturnType<typeof summary>["fields"];
 
 /**
- * Find outstanding regular-VAT invoices with a supported issue or service date. A
- * partial payment can leave an invoice on this list.
+ * Ordinary cash VAT is assessed per receipt. Only special treatments can
+ * still need review of an unpaid balance before a payment is linked.
  */
 export function invoiceChecks(data: Finance) {
   const { balance } = invoiceBalances(data.ledger);
   return data.invoices.filter(
     (invoice) =>
       invoice.status === "REGULAR" &&
+      invoiceTiming(invoice) !== "receipt" &&
       (supported(invoice.date) || supported(invoice.serviceDate)) &&
       balance(invoice.id, invoice.total).outstanding > 0,
   );

@@ -5,6 +5,7 @@
  */
 
 import { invoicePreview, nearBoundary } from "./accounting";
+import { invoiceTiming, invoiceVatDate, matchesVatDate } from "./accounting/2026/sale-timing";
 import type { BankTransaction } from "./bank";
 import { suggestedSaleRates, type Rates, type Valuation } from "./exchange";
 import {
@@ -116,15 +117,15 @@ export function saleReview(
     conversionDate,
     pendingFee,
     sterling,
-    vatApplies,
     canValue,
     suggest,
   } = settlement;
-  const vatDate = selectedDate ?? (vatApplies ? invoice.serviceDate : null);
-  const suggestions = suggest
+  const timing = invoiceTiming(invoice);
+  const vatDate = invoiceVatDate(timing, invoice.serviceDate, details.date, selectedDate);
+  const suggestions = suggest && vatDate
     ? suggestedSaleRates(
         rates,
-        vatDate!,
+        vatDate,
         details.date,
         conversionDate,
         current.rate,
@@ -146,7 +147,7 @@ export function saleReview(
   ];
   const boundary =
     sterling &&
-    vatApplies &&
+    settlement.vatApplies &&
     (nearBoundary(details.date) || nearBoundary(conversionDate));
   const nonRecurring = boundary && oneOff ? true : undefined;
 
@@ -178,18 +179,25 @@ export function saleReview(
   const edits =
     !!nonRecurring !== !!conversion.oneOff ||
     !!correction ||
-    selectedDate !== conversion.vatDate ||
+    (timing === "manual" && selectedDate !== conversion.vatDate) ||
     JSON.stringify(explicit) !== JSON.stringify(conversion.valuations) ||
     details.date !== payment.date ||
     conversionDate !== conversion.date ||
     details.source !== conversion.source;
   const changed = edits || reviewed !== !!conversion.fxReviewed;
+  // A legacy decision can be pending without the user having edited the form.
+  // Offer confirmation immediately, but never dirty the drawer just by opening it.
+  const preserved = conversion.confirmed && !changed && timing !== "mixed" &&
+    (timing !== "receipt" && timing !== "service" ||
+      (!!vatDate && matchesVatDate(conversion, vatDate)));
 
   function command(
     confirmed: boolean,
+    acknowledgeCashVat = false,
   ): Extract<BankRequest, { action: "reviewSale" }> {
     return {
       action: "reviewSale",
+      ...(confirmed && timing === "receipt" && acknowledgeCashVat ? { acknowledgeCashVat: true } : {}),
       payment: { ...details, conversionDate },
       correction,
       oneOff: nonRecurring,
@@ -203,6 +211,7 @@ export function saleReview(
   }
 
   return {
+    timing,
     vatDate,
     suggestions,
     explicit,
@@ -212,6 +221,7 @@ export function saleReview(
     eligible,
     edits,
     changed,
+    preserved,
     command,
   };
 }

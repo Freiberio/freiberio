@@ -12,7 +12,8 @@ import {
 } from "../ledger";
 import type { BankCommand } from "./bank-commands";
 import { archive, type BankWorkspace } from "./bank-ledger";
-import { confirmationRule, lostExpenseEvidence } from "./bank-tax-review";
+import { cashSale } from "../accounting/2026/sale-timing";
+import { acknowledgeCashVat, confirmationRule, lostExpenseEvidence } from "./bank-tax-review";
 import { invalid } from "./workspace";
 
 type ClassifyCommand = Extract<BankCommand, { action: "classify" }>;
@@ -82,7 +83,7 @@ function recheckTransferFee(data: BankWorkspace, conversionId: string) {
  */
 export function classifyTransaction(
   data: BankWorkspace,
-  { bankId, entry }: ClassifyCommand,
+  { bankId, entry, acknowledgeCashVat: acknowledged }: ClassifyCommand,
 ): BankSaveResult {
   const { ledger, transactions } = data;
   if (entry && entry.bankId !== bankId) invalid("Invalid request.");
@@ -99,6 +100,7 @@ export function classifyTransaction(
       entry.confirmed = true;
       entry.rule = previous.rule;
     } else {
+      if (entry.confirmed && cashSale(entry.kind)) acknowledgeCashVat(ledger, acknowledged);
       entry.rule = entry.confirmed ? confirmationRule(row.date) : null;
     }
   }

@@ -1,5 +1,5 @@
 /**
- * @file DE-2026.2 purchase lines. Editors can show these amounts before the
+ * @file DE-2026.3 purchase lines. Editors can show these amounts before the
  * whole bill qualifies for posting. See docs/business-rules.md.
  */
 

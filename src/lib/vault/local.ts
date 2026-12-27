@@ -11,6 +11,7 @@ import type { Issued, Review } from "../invoice-issue";
 import type { DraftInput } from "../invoices";
 import type { BankSaveResult } from "../ledger";
 import type { ProfileDraft } from "../profile-draft";
+import type { ProfileHistory } from "../profile-history";
 import type { ProfileSection } from "../routes";
 import type { Status } from "../types";
 import type {
@@ -92,6 +93,8 @@ type LocalEdits = {
       Omit<z.input<typeof businessProfileSchema>, "paymentTermsDays">
     > & { paymentTermsDays?: string | number };
     effectiveFrom?: string;
+    annualFrequency?: true;
+    originalTaxHistory?: ProfileHistory["tax"];
   };
   backups: { backup: WorkspaceBackup; revision: string; objects: Objects };
 };

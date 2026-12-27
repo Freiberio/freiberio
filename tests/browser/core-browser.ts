@@ -18,8 +18,9 @@ import { receivables } from "../fixtures/receivables";
  */
 export function coreWorkspace() {
   const d = receivables(
-    [47500, 50000, 10000],
+    [56525, 50000, 10000],
     [56525, -9520, -1500, 71400, -9520],
+    [0], // Only this special treatment should produce an unpaid VAT timing link.
   );
   d.businessProfile!.vatFrequency = "QUARTERLY";
   const doc = d.invoices[0].issued!;
