@@ -6,6 +6,7 @@
 
 import { profileOn } from "./profile-history";
 import { bankTotals } from "./bank";
+import { refundDebit, refundLimits } from "./invoice-refunds";
 import { externalSale } from "./external-invoice";
 import type { WorkspaceBackup } from "./workspace-backup";
 import {
@@ -472,12 +473,30 @@ export function validateLedger(data: Finance) {
       expense.confirmed ? !preview.reasons.length : expense.rule === null,
     );
   }
+  // Recheck the whole timeline on restore and on changes to receipt dates
+  // or allocations, even when the refund classification itself did not change.
+  const refunds = ledger.classifications.some((entry) => entry.refundInvoiceId)
+    ? refundLimits(data)
+    : undefined;
   const classified = new Set<string>(),
     legs = new Set<string>();
   for (const classification of ledger.classifications) {
     const row = transactions.get(classification.bankId);
     requireValid(row && !classified.has(row.id));
     classified.add(row.id);
+    if (classification.refundInvoiceId) {
+      requireValid(
+        classification.kind === "refund" &&
+          !classification.confirmed &&
+          classification.vatDate === null &&
+          classification.vatMinor === null &&
+          refundDebit(row),
+      );
+      if (!refunds?.has(classification.refundInvoiceId))
+        throw new Error(
+          "Check the linked refund. The cancelled invoice must have enough EUR credit on each refund date.",
+        );
+    }
     if (classification.conversionId) {
       const conversion = ledger.conversions.find(
         (candidate) => candidate.id === classification.conversionId,

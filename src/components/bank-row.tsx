@@ -665,6 +665,11 @@ export function BankRow({
                     <strong>
                       {t(directTypes[direct.kind])} · {money(direct.amount)}
                     </strong>
+                    {direct.refundInvoiceId && (
+                      <WorkspaceLink href={invoicePath(direct.refundInvoiceId)}>
+                        {t("Cancelled invoice")} · {data.invoices.find((invoice) => invoice.id === direct.refundInvoiceId)!.number}
+                      </WorkspaceLink>
+                    )}
                     {direct.reference && (
                       <span>
                         {t("Document reference")} · {direct.reference}

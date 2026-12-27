@@ -194,6 +194,9 @@ export function classificationReview(
   const cash = showPeriod && cashSale(draftEntry.kind);
   const eu = showPeriod && draftEntry.kind === "eu";
   const entry = { ...draftEntry };
+  // Switching away from Refund releases the link only on save. Switching
+  // back before saving must restore the user's selection.
+  if (entry.kind !== "refund") delete entry.refundInvoiceId;
   // Hidden source dates stay in the local draft only. A period chosen for
   // another treatment must never become a fabricated receipt or service.
   if (!cash || entry.receivedOn === row.date) delete entry.receivedOn;

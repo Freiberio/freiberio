@@ -21,6 +21,7 @@ import {
   values,
 } from "@/lib/ledger";
 import { settlement, euros } from "@/lib/exchange";
+import { refundLimits } from "@/lib/invoice-refunds";
 import { TermHelp } from "./term-help";
 import { useLanguage } from "./language-provider";
 import { Dialog, DrawerActions } from "./dialog";
@@ -288,6 +289,10 @@ export function ReverseSale({
   )!.bankAmount;
   const amount = formatRate(payment.amount, payment.currency);
   const { cancelled } = invoiceBalances(b).balance(invoice.id, invoice.total);
+  // Removing a receipt reduces available credit from that day onwards.
+  const neededForRefund = cancelled &&
+    b.classifications.some((entry) => entry.refundInvoiceId === invoice.id) &&
+    (refundLimits(data, payment.date).get(invoice.id) ?? 0) < payment.amount;
   const related = new Set(
     b.classifications
       .filter((v) => v.conversionId === c.id)
@@ -354,6 +359,8 @@ export function ReverseSale({
       <div>
         {invoice.external
           ? t("This removes the external invoice from this payment. The original invoice remains with its issuer. Uploaded files stay in your encrypted records.")
+          : neededForRefund
+          ? t("This payment covers a linked refund. Unlink the refund in Bank before removing the payment.")
           : cancelled
           ? t(
               "The invoice stays cancelled. The credit to resolve decreases by {amount}.",
@@ -372,10 +379,12 @@ export function ReverseSale({
           </p>
         )}
       </div>
-      <strong role="status">
-        {t("Unallocated after unlinking")} ·{" "}
-        {formatCurrency(available + released, row.currencyCode)}
-      </strong>
+      {!neededForRefund && (
+        <strong role="status">
+          {t("Unallocated after unlinking")} ·{" "}
+          {formatCurrency(available + released, row.currencyCode)}
+        </strong>
+      )}
       {data.rows
         .filter((r) => related.has(r.id))
         .map((r) => (
@@ -388,7 +397,7 @@ export function ReverseSale({
         <button
           type="button"
           className="button danger"
-          disabled={actions.busy}
+          disabled={actions.busy || neededForRefund}
           onClick={() =>
             actions.save({
               action: "reverse",

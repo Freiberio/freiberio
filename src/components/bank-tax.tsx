@@ -133,6 +133,7 @@ export function Classification({
     preserved,
     personalInput,
     personalEffect,
+    refundRelease,
     update,
     save,
     setValidAmount,
@@ -835,6 +836,7 @@ export function Classification({
             {savedClassification.confirmed && (
               <p className="posting-warning">{personalEffect}</p>
             )}
+            {refundRelease && <p className="posting-warning">{refundRelease}</p>}
             <div className="modal-footer">
               <button
                 type="button"

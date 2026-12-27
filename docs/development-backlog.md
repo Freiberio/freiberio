@@ -33,7 +33,9 @@
 
 - [ ] Record who changed what, when and why, with prior versions and links to supporting evidence. Cover imports, expenses, payments, valuations, allocations, evidence, undo and reversals. Provide a readable history inside the encrypted workspace. Review traceability with a qualified adviser against [§ 146 AO](https://www.gesetze-im-internet.de/ao_1977/__146.html).
 - [x] Preserve [street corrections](accounting.md#what-changes-after-a-correction) without blocking the annual VAT balance.
-- [ ] Resolve the [invoice adjustment cases](accounting.md#what-changes-after-a-correction). Link partial and full refunds to the original credit, show the balance still owed and resolve each affected return without clearing unrelated checks.
+- [x] Track partial and full [EUR refunds](accounting.md#matching-a-customer-refund) against customer credit and show the remaining balance.
+- [ ] Decide how to handle refunds involving foreign currencies, fees or a single debit covering multiple invoices. Keep the current restrictions until those cases are verified.
+- [ ] Resolve the tax effects of cancellations, replacements and refunds for each affected return. Preserve the original contributions, show any difference and leave unrelated checks open.
 - [ ] Follow the [submission sequence](accounting.md#implementation-sequence-for-submission-tracking). Preserve exact submitted figures and lock each return separately. Check every write and restore. Route a later change through a linked amendment showing the original, proposed amounts and differences.
 - [ ] Compare [rule revisions](accounting.md#corrections-to-released-rules) on the same saved facts. Request review only where a change affects the result.
 

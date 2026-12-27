@@ -105,11 +105,16 @@ export function classifyTransaction(
     }
   }
 
-  if (previous) archive(ledger, bankId, "classify", previous);
+  const changedRefund = previous?.refundInvoiceId !== entry?.refundInvoiceId;
+  if (previous)
+    archive(ledger, bankId, changedRefund && previous.refundInvoiceId ? "unlinkRefund" : "classify", previous);
   ledger.classifications = ledger.classifications.filter(
     (classification) => classification.bankId !== bankId,
   );
   if (entry) ledger.classifications.push(entry);
+  // Undo can remove the active link. Keep the decision that consumed the
+  // credit alongside any old link released in this same ledger revision.
+  if (changedRefund && entry?.refundInvoiceId) archive(ledger, bankId, "linkRefund", entry);
   if (previous?.conversionId && previous.conversionId !== entry?.conversionId)
     recheckTransferFee(data, previous.conversionId);
 

@@ -201,6 +201,9 @@ export const classificationSchema = z.strictObject({
   id,
   bankId: id,
   conversionId: id.optional(),
+  // Only an explicit link can reduce a cancelled invoice's customer credit.
+  // Older refund classifications have no target and remain unassigned.
+  refundInvoiceId: allocationSchema.shape.target.optional(),
   status: expenseSchema.shape.status,
   amount: positive,
   kind: z.enum(values(directTypes)),
@@ -236,7 +239,8 @@ export function sameClassification(a: Classification, b: Classification) {
     a.serviceDate === b.serviceDate &&
     a.vatDate === b.vatDate &&
     a.vatMinor === b.vatMinor &&
-    a.conversionId === b.conversionId
+    a.conversionId === b.conversionId &&
+    a.refundInvoiceId === b.refundInvoiceId
   );
 }
 
@@ -402,6 +406,11 @@ export function invoiceBalances(ledger: Ledger | undefined) {
       ?.filter((adjustment) => adjustment.kind !== "details")
       .map((adjustment) => adjustment.originalId),
   );
+  const refunded = new Map<string, number>();
+  for (const { refundInvoiceId, amount } of ledger?.classifications ?? []) {
+    if (refundInvoiceId)
+      refunded.set(refundInvoiceId, (refunded.get(refundInvoiceId) ?? 0) + amount);
+  }
   const totals = new Map<string, number>(),
     offsets = new Map<string, number>();
   // invoicePreview needs the amount already paid immediately before each
@@ -417,14 +426,14 @@ export function invoiceBalances(ledger: Ledger | undefined) {
     balance: (invoiceId: string, total: number) => {
       const received = totals.get(invoiceId) ?? 0;
       const cancelled = reversals.has(invoiceId);
-      // Cancellation ends the receivable. Cash already received is still
-      // a credit until separately resolved. No refund is implied here.
+      // Refunds settle the credit only. Preserve the gross receipts and
+      // cumulative offsets used to reproduce the original tax contributions.
       const outstanding = cancelled ? 0 : total - received;
       return {
         received,
         outstanding,
         cancelled,
-        credit: cancelled ? received : 0,
+        credit: cancelled ? received - (refunded.get(invoiceId) ?? 0) : 0,
         paid: !cancelled && outstanding === 0,
       };
     },

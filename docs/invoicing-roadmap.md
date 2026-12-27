@@ -37,7 +37,7 @@ The application checks common fields under [§ 14 UStG](https://www.gesetze-im-i
 
 **Format matters.** A plain PDF is a “sonstige Rechnung”. Confirm recipient consent for electronic PDF delivery and check any structured invoice requirement. For domestic B2B sales the general transition runs through 2026. The 2027 extension has a prior-year turnover threshold of EUR 800,000. Exceptions and public-sector rules need separate review. See the [BMF e-invoice FAQ](https://www.bundesfinanzministerium.de/Content/DE/FAQ/e-rechnung.html). This workflow does not produce XRechnung or ZUGFeRD, provide compliant long-term archiving or certify tax compliance.
 
-Past due filters exclude settled invoices. Payment allocations reference the stable invoice ID. **More actions** supports a buyer street-address correction, cancellation or cancellation with a linked replacement draft. The original remains downloadable. A cancellation does not issue a bank refund. See [adjustments and their tax limitations](accounting.md#issued-documents-and-receipts).
+Past due filters exclude settled invoices. Payment allocations reference the stable invoice ID. **More actions** supports a buyer street-address correction, cancellation or cancellation with a linked replacement draft. The original remains downloadable. A cancellation does not issue a bank refund. [Link eligible EUR debits](accounting.md#matching-a-customer-refund) to track the credit remaining on the original invoice. See [adjustments and their tax limitations](accounting.md#issued-documents-and-receipts).
 
 ## First-deployment requirement
 
@@ -45,7 +45,7 @@ Full PDF export is required before the first deployment. The implementation is a
 
 ## Next invoicing work
 
-- [ ] Independently verify the effect of each [correction and refund case](accounting.md#what-changes-after-a-correction) on each VAT period. Link refunds to customer credits and provide a way to resolve the outstanding tax review.
+- [ ] Independently verify the effect of each [correction and refund case](accounting.md#what-changes-after-a-correction) on each VAT period. Provide a way to resolve the outstanding tax review independently of bank matching.
 - [ ] Determine required structured e-invoice formats and test receipt, validation, retention and issue for the supported scenarios. Check what happens when PDF alone is unsuitable.
 - [ ] Verify brought-forward balances, manual receipts, foreign purchases and mixed, partial or grouped foreign settlements before extending support.
 - [ ] Include invoice-to-payment reconciliation, changed rates, adjustments and cross-year cases in the [full-year scenarios](tax-year-testing.md#profiles-to-cover).

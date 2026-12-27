@@ -44,7 +44,9 @@ A lock cannot retract a PUT already sent. [Checking uncertain outcomes](#ownersh
 
    **P0.6a · Fixed 27 December 2026.** A street correction used to block the annual VAT balance. Among invoice adjustments, only cancellations and replacements now trigger that safeguard. [The adjustment tests](../tests/unit/invoice-adjustments.test.ts) also check that unrelated reviews stay open.
 
-   **Still open** — A refund debit cannot reduce the displayed customer credit. The [worked example](accounting.md#what-changes-after-a-correction) shows why the credit alone is unsafe as an amount to repay. Separate document changes from changes in consideration, link actual refunds and decide the period for each return before enabling corrections. A [filed snapshot and locks](accounting.md#period-locks-and-corrections) remain outstanding.
+   **P0.6b · Fixed 27 December 2026.** The displayed credit used to ignore every repayment. [Refund matching](accounting.md#matching-a-customer-refund) now deducts explicitly linked EUR debits. The [regression cases](../tests/unit/invoice-refunds.test.ts) cover a zero balance, earlier and later receipts, overpayment, Undo and restore.
+
+   **Still open** — Unlinked refunds are absent from the credit calculation. Check the actual bank records before repaying a customer. The [worked example](accounting.md#what-changes-after-a-correction) preserves the original postings. Which return to correct, how much to adjust and how to preserve a [filed snapshot and locks](accounting.md#period-locks-and-corrections) still need review.
 
 #### VAT reporting periods
 

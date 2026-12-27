@@ -38,7 +38,7 @@ export function beginBankChange(
 /**
  * Append a serialized payload now so later in-place edits cannot change history.
  * @param evidence - The history field `before` usually holds the prior record.
- *   A `confirmed` event stores the decision just made. Immediate Undo uses a
+ *   A `confirmed` or `linkRefund` event stores the new decision. Immediate Undo uses a
  *   separate in-memory snapshot.
  */
 export function archive(

@@ -1,14 +1,16 @@
 /**
  * @file Edit a direct classification without creating a payment. Keep the
  * draft mounted in the parent drawer while it switches between views.
+ * Linking a refund changes customer credit without confirming a tax entry.
  */
 
 "use client";
 
 import { taxSettingsOn } from "@/lib/profile-history";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   directTypes,
+  invoiceBalances,
   values,
   type Finance,
   type Classification,
@@ -34,6 +36,7 @@ import {
   type Actions,
 } from "./finance-controls";
 import { classificationReview, type BankWorkflow } from "@/lib/bank-workflow";
+import { refundDebit, refundLimits } from "@/lib/invoice-refunds";
 
 type Props = { data: Finance; row: BankTransaction; actions: Actions };
 
@@ -103,6 +106,12 @@ export function useDirectClassification(
     t("Discard unsaved changes?"),
   );
   const money = (value: number) => formatCurrency(value, row.currencyCode);
+  const refundRelease = c?.refundInvoiceId
+    ? t("Saving removes the refund from {number} and restores {amount} of credit.", {
+        number: data.invoices.find((invoice) => invoice.id === c.refundInvoiceId)!.number,
+        amount: money(c.amount),
+      })
+    : undefined;
   const personalEffect =
     c?.kind === "personal" && outgoing
       ? t(
@@ -164,6 +173,7 @@ export function useDirectClassification(
     remaining,
     needsType,
     personalEffect,
+    refundRelease,
     personalInput,
     setNeedsType,
     setValidAmount,
@@ -173,6 +183,58 @@ export function useDirectClassification(
     reset,
     startIncome,
   };
+}
+
+/** Leave the invoice blank for other refunds, even when one amount matches exactly. */
+function RefundMatch({
+  data, row, entry, update,
+}: Pick<Props, "data" | "row"> & {
+  entry: Classification;
+  update: (entry: Classification) => void;
+}) {
+  const { t, formatCurrency } = useLanguage();
+  const options = useMemo(() => {
+    const limits = refundLimits(data, row.date, row.id);
+    const { balance } = invoiceBalances(data.ledger);
+    const saved = data.ledger.classifications.find((item) => item.bankId === row.id);
+    return data.invoices.flatMap((invoice) => {
+      if ((limits.get(invoice.id) ?? 0) < -row.amountMinor) return [];
+      // Editing the current link releases it before applying the proposed debit.
+      const { credit } = balance(invoice.id, invoice.total);
+      const available = credit + (saved?.refundInvoiceId === invoice.id ? saved.amount : 0);
+      return [{ invoice, available }];
+    });
+  }, [data, row]);
+  const selected = options.find(({ invoice }) => invoice.id === entry.refundInvoiceId);
+  if (!options.length)
+    return <small>{t("No cancelled EUR invoice has enough credit for this refund on the debit date.")}</small>;
+  return (
+    <>
+      <label>
+        {t("Cancelled invoice")}
+        <select
+          value={entry.refundInvoiceId ?? ""}
+          onChange={(event) => update({ ...entry, refundInvoiceId: event.target.value || undefined })}
+        >
+          <option value="">{t("No invoice link")}</option>
+          {options.map(({ invoice, available }) => (
+            <option key={invoice.id} value={invoice.id}>
+              {invoice.number} · {invoice.client} · {formatCurrency(available, "EUR")}
+            </option>
+          ))}
+        </select>
+      </label>
+      {selected && (
+        <div role="status">
+          <div className="finance-total">
+            <span>{t("Credit after refund")}</span>
+            <strong>{formatCurrency(selected.available - entry.amount, "EUR")}</strong>
+          </div>
+          <small>{t("This links the bank debit. Review the tax adjustment separately.")}</small>
+        </div>
+      )}
+    </>
+  );
 }
 
 export function DirectClassification({
@@ -214,6 +276,7 @@ export function DirectClassification({
     edited,
     personalInput,
     personalEffect,
+    refundRelease,
     setNeedsType,
     setValidAmount,
     setIncomeDay,
@@ -296,6 +359,14 @@ export function DirectClassification({
               ))}
           </select>
         </label>
+      )}
+      {entry.kind === "refund" && outgoing && (
+        refundDebit(row)
+          ? <RefundMatch data={data} row={row} entry={entry} update={update} />
+          : <small>{t("Only EUR debits without fees or currency conversion can be linked to a cancelled invoice.")}</small>
+      )}
+      {refundRelease && c?.refundInvoiceId !== entry.refundInvoiceId && (
+        <small className="posting-warning">{refundRelease}</small>
       )}
       {entry.kind === "transfer" && conversions.length > 0 && (
         <label>
