@@ -6,7 +6,7 @@ Freiberio supports Freiberufler in Germany who use EÜR. Their clients can be ba
 
 Keep the billing currency, payment, bank credit and tax valuations separate. An invoice issued in GBP retains its original amounts after payment in EUR. Record the rate direction, date, source and purpose of each valuation. A later rate refresh must leave issued invoices and recorded receipts unchanged. A client's country alone cannot determine VAT treatment.
 
-A plain EUR bank credit can settle part of one or more EUR invoices. Converted credits and credits with fees still require one full settlement. The [2026 GBP example](accounting.md#confirming-a-gbp-receipt-in-2026) covers the supported conversion and fee checks. Partial or grouped foreign settlements are future work.
+A plain EUR bank credit can settle part of one or more EUR invoices. Converted credits and credits with fees still require one full settlement. The [2026 preview](accounting.md#settlement-currencies-in-2026) supports all 16 foreign invoice currencies converted fully into EUR after review. The [GBP example](accounting.md#confirming-a-gbp-receipt-in-2026) follows one fee through the workflow. [Retained foreign balances and partial or pooled exchanges](development-backlog.md#deferred-work) remain future work.
 
 ## Current implementation scope
 

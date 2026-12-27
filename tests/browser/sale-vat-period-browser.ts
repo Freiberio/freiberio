@@ -66,7 +66,7 @@ export async function checkSaleVatPeriod(
   const saved = await snapshot();
   const [sale] = saved.ledger!.conversions;
   assert.equal(sale.confirmed, true);
-  assert.equal(sale.rule, "DE-2026.4");
+  assert.equal(sale.rule, "DE-2026.5");
   assert.deepEqual(JSON.parse(saved.ledger!.history.at(-1)!.before).conversion, previous);
   assert.deepEqual(saved.ledger!.matches, initial.ledger!.matches);
   assert.equal(sale.vatDate, "2026-12-10");

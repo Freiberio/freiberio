@@ -1,11 +1,12 @@
 /**
- * @file DE-2026.4 direct bank classifications and invoice receipts. EUR
+ * @file DE-2026.5 direct bank classifications and invoice receipts. EUR
  * payments reuse the checks for direct entries before apportioning the frozen
- * invoice lines. A full GBP settlement goes through currency.ts instead.
+ * invoice lines. A full foreign settlement goes through currency.ts instead.
  * See docs/accounting.md#amounts-and-instalments.
  */
 
 import type { BankTransaction } from "../../bank";
+import type { ReviewRevision } from "../../tax-rules";
 import type {
   Classification,
   Conversion,
@@ -15,7 +16,7 @@ import type {
 } from "../../ledger";
 import { distribute } from "../calculations/allocation";
 import { ratio } from "../calculations/rounding";
-import { sterlingPreview, supportsSettlement } from "./currency";
+import { foreignSalePreview, supportsSettlement } from "./currency";
 import {
   checkTreatment,
   hold,
@@ -145,29 +146,14 @@ function invoiceTreatment(line: SalesInvoice["lines"][number], country: string) 
  * @param amountPreviouslyPaid - Minor units allocated to this invoice before the current
  *   payment. The order determines which share receives a rounding cent.
  */
-export function previousInvoicePreview(
+function invoiceAmounts(
   invoice: SalesInvoice,
   payment: Payment,
   conversion: Conversion,
-  bankCurrency: BankTransaction["currencyCode"],
-  amountPreviouslyPaid = 0,
+  amountPreviouslyPaid: number,
 ) {
-  const entries: Field[] = [];
-  if (
-    !supported(invoice.date) ||
-    !supported(payment.date) ||
-    !supported(conversion.date)
-  )
-    return hold(unknownYear);
   if (conversion.vatDate && !supported(conversion.vatDate)) return hold(unknownYear);
   if (conversion.fee === null) return hold("Check the conversion fee before completing tax review.");
-  // Revisions 2 and 3 allowed any destination for a EUR invoice. Keep
-  // this check for restore. Current reports check both currencies first.
-  if (
-    payment.currency !== "EUR" &&
-    (payment.currency !== "GBP" || bankCurrency !== "EUR")
-  )
-    return hold(unsupportedCurrency);
   if (payment.date < invoice.date)
     return hold("Check advance payments separately.");
   if (
@@ -182,27 +168,29 @@ export function previousInvoicePreview(
   )
     return hold(checkTreatment);
 
+  // A foreign settlement covers the entire invoice with one pair of
+  // valuations. Splitting the quote across treatments is outside this preview.
+  if (payment.currency !== "EUR") {
+    const [first] = invoice.lines;
+    const kind = invoiceTreatment(first, invoice.country);
+    if (
+      !kind ||
+      kind === "small" ||
+      invoice.lines.some(
+        (line) => line.reason !== first.reason || line.rate !== first.rate || line.net <= 0,
+      )
+    )
+      return hold(unsupportedSale);
+    return foreignSalePreview(invoice, payment, conversion, kind);
+  }
+
   // Difference of cumulative shares conserves every line and VAT cent.
+  const entries: Field[] = [];
   const weights = invoice.lines.map((line) => ({ gross: line.net + line.vat }));
   const sharesBefore = distribute(weights, amountPreviouslyPaid),
     sharesAfter = distribute(weights, amountPreviouslyPaid + payment.amount);
   for (const [index, line] of invoice.lines.entries()) {
     const kind = invoiceTreatment(line, invoice.country);
-    if (payment.currency === "GBP") {
-      if (
-        !kind ||
-        kind === "small" ||
-        invoice.lines.some(
-          (otherLine) =>
-            otherLine.reason !== line.reason ||
-            otherLine.rate !== line.rate ||
-            otherLine.net <= 0,
-        )
-      )
-        return hold(unsupportedSale);
-      return sterlingPreview(invoice, payment, conversion, kind);
-    }
-
     if (!kind || line.net <= 0) return hold(checkTreatment);
     const preview = previousDirectPreview(
       {
@@ -263,35 +251,35 @@ export function directPreview(
   return previousDirectPreview(classification, { ...row, date: received }, status);
 }
 
-/** Revision 3 added source dates. Its saved decisions still validate here. */
-export function timedInvoicePreview(
-  invoice: SalesInvoice,
-  payment: Payment,
-  conversion: Conversion,
-  bankCurrency: BankTransaction["currencyCode"],
-  amountPreviouslyPaid = 0,
-) {
-  if (!supported(payment.date) || !supported(invoice.date) || !supported(conversion.date))
-    return hold(unknownYear);
-  const timing = invoiceTiming(invoice);
-  if (timing === "mixed")
-    return hold("Review invoice lines with different VAT timing separately.");
-  if (timing === "receipt" && !matchesVatDate(conversion, payment.date))
-    return hold("Review the VAT date against the original payment date.");
-  if (timing === "service" && !matchesVatDate(conversion, invoice.serviceDate))
-    return hold("Check the service completion date for this EU B2B sale.");
-  return previousInvoicePreview(invoice, payment, conversion, bankCurrency, amountPreviouslyPaid);
+/**
+ * Bind the eligibility checks when the calculator is registered. A record's
+ * own rule ID cannot select an easier path in the current worksheet.
+ */
+export function invoicePreviewFor(revision: ReviewRevision) {
+  return function invoicePreview(
+    invoice: SalesInvoice,
+    payment: Payment,
+    conversion: Conversion,
+    bankCurrency: BankTransaction["currencyCode"],
+    amountPreviouslyPaid = 0,
+  ) {
+    if (!supportsSettlement(invoice.currency, bankCurrency, revision))
+      return hold(unsupportedSettlement);
+    if (!supported(payment.date) || !supported(invoice.date) || !supported(conversion.date))
+      return hold(unknownYear);
+
+    // Revision 2 allowed a manually selected VAT period.
+    if (revision !== "DE-2026.2") {
+      const timing = invoiceTiming(invoice);
+      if (timing === "mixed")
+        return hold("Review invoice lines with different VAT timing separately.");
+      if (timing === "receipt" && !matchesVatDate(conversion, payment.date))
+        return hold("Review the VAT date against the original payment date.");
+      if (timing === "service" && !matchesVatDate(conversion, invoice.serviceDate))
+        return hold("Check the service completion date for this EU B2B sale.");
+    }
+    return invoiceAmounts(invoice, payment, conversion, amountPreviouslyPaid);
+  };
 }
 
-/** Hold unsupported pairs even if an earlier review accepted the sale. */
-export function invoicePreview(
-  invoice: SalesInvoice,
-  payment: Payment,
-  conversion: Conversion,
-  bankCurrency: BankTransaction["currencyCode"],
-  amountPreviouslyPaid = 0,
-) {
-  if (!supportsSettlement(invoice.currency, bankCurrency))
-    return hold(unsupportedSettlement);
-  return timedInvoicePreview(invoice, payment, conversion, bankCurrency, amountPreviouslyPaid);
-}
+export const invoicePreview = invoicePreviewFor(rules.id);

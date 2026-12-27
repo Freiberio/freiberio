@@ -25,7 +25,7 @@ const definitions = {
   ],
   vatValuation: [
     "VAT valuation",
-    "This is the sale amount for your VAT return, excluding VAT. You may need to report the sale even when no VAT is due. Freiberio suggests the monthly rate from Germany’s finance ministry (BMF), which can differ from your bank’s rate.",
+    "This is the sale amount for your VAT return, excluding VAT. You may need to report the sale even when no VAT is due. Where available, Freiberio suggests the monthly rate from Germany’s finance ministry (BMF), which can differ from your bank’s rate.",
   ],
   incomeValuation: [
     "EÜR valuation",

@@ -5,7 +5,7 @@
  */
 
 import { invoicePreview, nearBoundary } from "./accounting";
-import { supportsSettlement } from "./accounting/2026/currency";
+import { requiresDailyVatRate, supportsSettlement } from "./accounting/2026/currency";
 import { invoiceTiming, invoiceVatDate, matchesVatDate } from "./accounting/2026/sale-timing";
 import type { BankTransaction } from "./bank";
 import { suggestedSaleRates, type Rates, type Valuation } from "./exchange";
@@ -67,9 +67,11 @@ export function reviewSettlement(
   const pendingFee = current.fee === null;
   const vatApplies = invoice.status === "REGULAR";
   const supportedPair = supportsSettlement(invoice.currency, row.currencyCode);
-  const sterling = supportedPair && invoice.currency === "GBP";
-  const canValue = supportedPair && !pendingFee && validFee && validDates;
-  const suggest = sterling && vatApplies && canValue;
+  const foreignSettlement = supportedPair && invoice.currency !== "EUR";
+  const dailyVat = foreignSettlement && requiresDailyVatRate(invoice.currency);
+  const canValue = supportedPair && (!foreignSettlement || vatApplies) &&
+    !pendingFee && validFee && validDates;
+  const suggest = foreignSettlement && canValue;
   return {
     row,
     invoice,
@@ -85,7 +87,8 @@ export function reviewSettlement(
     validDates,
     pendingFee,
     supportedPair,
-    sterling,
+    foreignSettlement,
+    dailyVat,
     vatApplies,
     canValue,
     suggest,
@@ -120,7 +123,7 @@ export function saleReview(
     conversionDate,
     pendingFee,
     supportedPair,
-    sterling,
+    foreignSettlement,
     canValue,
     suggest,
   } = settlement;
@@ -132,7 +135,8 @@ export function saleReview(
     : conversion.vatDate;
   const suggestions = suggest && vatDate
     ? suggestedSaleRates(
-        rates,
+        invoice.currency,
+        settlement.dailyVat ? {} : rates,
         vatDate,
         details.date,
         conversionDate,
@@ -154,7 +158,7 @@ export function saleReview(
     ),
   ];
   const boundary =
-    sterling &&
+    foreignSettlement &&
     settlement.vatApplies &&
     (nearBoundary(details.date) || nearBoundary(conversionDate));
   const nonRecurring = boundary && oneOff ? true : undefined;
@@ -178,12 +182,12 @@ export function saleReview(
       vatDate,
       valuations,
       oneOff: nonRecurring,
-      fxReviewed: sterling,
+      fxReviewed: foreignSettlement,
     },
     row.currencyCode,
     invoiceBalances(ordered).before(payment.id),
   );
-  const eligible = canValue && !preview.reason && (!sterling || reviewed);
+  const eligible = canValue && !preview.reason && (!foreignSettlement || reviewed);
   const edits =
     !!nonRecurring !== !!conversion.oneOff ||
     !!correction ||
@@ -211,7 +215,7 @@ export function saleReview(
       oneOff: nonRecurring,
       revision: ledger.revision,
       id: conversion.id,
-      ...(sterling ? { fxReviewed: reviewed } : {}),
+      ...(foreignSettlement ? { fxReviewed: reviewed } : {}),
       confirmed,
       vatDate,
       valuations: confirmed ? valuations : explicit,

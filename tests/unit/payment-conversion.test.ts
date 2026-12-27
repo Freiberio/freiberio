@@ -110,7 +110,7 @@ test("unresolved fees survive backup and stay out of tax totals until explicitly
   const review = {
     action: "reviewSale", revision: b.ledger!.revision, id: c.id, vatDate: c.date,
     confirmed: true, fxReviewed: true, oneOff: true,
-    valuations: suggestedSaleRates({ "2026-01-GBP": "0.8" }, c.date, c.date, c.date, "1.16", c.source),
+    valuations: suggestedSaleRates("GBP", { "2026-01-GBP": "0.8" }, c.date, c.date, c.date, "1.16", c.source),
   };
   assert.throws(() => bankWrite(b, review));
   const correction = { fee: 500, feeCurrency: "GBP", rate: "1.16", rateMethod: "calculated", source: c.source };
@@ -166,15 +166,15 @@ test("zero and unknown are distinct choices on an unconfirmed conversion", () =>
 test("VAT suggestions follow the reporting month and income requires same-day conversion", () => {
   const rates = { "2026-02-GBP": "0.8", "2026-03-GBP": "0.81" };
   const day = "2026-03-04";
-  const values = suggestedSaleRates(rates, "2026-02-28", day, day, "1.16", "Example statement");
+  const values = suggestedSaleRates("GBP", rates, "2026-02-28", day, day, "1.16", "Example statement");
   assert.deepEqual(values.map((v) => [v.purpose, v.date, v.source, euros(100000, v)]), [
     ["vat", "2026-02-28", "BMF 2026-02", 125000],
     ["income", day, "Example statement", 116000],
   ]);
-  assert.equal(suggestedSaleRates(rates, day, day, "2026-03-05", "1.16", "Bank")[0].rate, "0.81");
-  assert.equal(suggestedSaleRates(rates, day, day, "2026-03-05", "1.16", "Bank").length, 1);
-  assert.deepEqual(suggestedSaleRates({}, day, day, "2026-03-05", "1.16", "Bank"), []);
-  assert.deepEqual(suggestedSaleRates({}, day, day, day, "", "Bank"), []);
+  assert.equal(suggestedSaleRates("GBP", rates, day, day, "2026-03-05", "1.16", "Bank")[0].rate, "0.81");
+  assert.equal(suggestedSaleRates("GBP", rates, day, day, "2026-03-05", "1.16", "Bank").length, 1);
+  assert.deepEqual(suggestedSaleRates("GBP", {}, day, day, "2026-03-05", "1.16", "Bank"), []);
+  assert.deepEqual(suggestedSaleRates("GBP", {}, day, day, day, "", "Bank"), []);
   assert.equal(unitsForOneEuro(values[0], "en-GB"), "0.8");
   assert.equal(unitsForOneEuro(values[1], "en-GB"), "0.862069");
   assert.equal(unitsForOneEuro(values[1], "de-DE"), "0,862069");
@@ -188,6 +188,18 @@ test("VAT suggestions follow the reporting month and income requires same-day co
   assert.equal(euros(100000, values[1]), 116000);
 });
 
+test("a missing currency or month never borrows a different VAT quote", () => {
+  const rates = { "2026-03-GBP": "0.8", "2026-03-USD": "1.25", "2026-02-JPY": "180" };
+  const day = "2026-03-04";
+  const values = suggestedSaleRates("USD", rates, day, day, day, "0.825", "Statement");
+  assert.deepEqual(values.map((value) => [value.currency, value.purpose, euros(10000, value)]), [
+    ["USD", "vat", 8000],
+    ["USD", "income", 8250],
+  ]);
+  assert.deepEqual(suggestedSaleRates("JPY", rates, day, day, "2026-03-05", "0.006", "Bank"), []);
+  assert.deepEqual(suggestedSaleRates("EUR", rates, day, day, day, "1", "Bank"), []);
+});
+
 test("year-end fee review is independent of the invoice and requires evidence and a per-conversion charge", () => {
   for (const [date, currency, fee] of [
     ["2026-01-02", "GBP", 500], ["2026-01-10", "EUR", 580],
@@ -199,7 +211,7 @@ test("year-end fee review is independent of the invoice and requires evidence an
       action: "reviewSale", revision: b.ledger!.revision, id: c.id, vatDate: date,
       confirmed: true, oneOff: true, fxReviewed: true,
       correction: { fee, feeCurrency: currency, rate: "1.16", rateMethod: "calculated", source: c.source },
-      valuations: suggestedSaleRates({ [date.slice(0, 7) + "-GBP"]: "0.8" }, date, date, date, "1.16", c.source),
+      valuations: suggestedSaleRates("GBP", { [date.slice(0, 7) + "-GBP"]: "0.8" }, date, date, date, "1.16", c.source),
     }).backup;
     const ledger = linked.ledger!;
     const draft = structuredClone(draftOf(ledger, ledger.expenses[0]));

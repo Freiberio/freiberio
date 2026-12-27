@@ -1,11 +1,12 @@
 /**
- * @file DE-2026.4 purchase preview and compatibility with earlier confirmations.
+ * @file DE-2026.5 purchase preview and compatibility with earlier confirmations.
  * Review the bill as a whole before releasing its VAT, asset and cash entries.
  * See docs/accounting.md#tax-rule-revisions.
  */
 
 import type { BankTransaction } from "../../bank";
 import type { Message } from "../../i18n";
+import { expenseValidationRules } from "../../tax-rules";
 import { evidence, exemptFee, progress, type ExpenseDraft } from "../../ledger";
 import { assetDeduction } from "./depreciation";
 import {
@@ -195,27 +196,27 @@ export function expensePreview(
   if (expense.status !== "REGULAR" && expense.status !== "SMALL_BUSINESS")
     add("Check your VAT status.");
 
-  const gbpFee =
-    expense.currency === "GBP" &&
+  const foreignFee =
+    expense.currency !== "EUR" &&
     feeValue !== undefined &&
     payments.length === 1 &&
     payments[0].method === "conversion" &&
     payments[0].amount === expense.total &&
     expense.items.length === 1 &&
     expense.items[0].category === "conversion";
-  if (expense.currency !== "EUR" && !gbpFee) add(unsupportedPurchase);
-  if (gbpFee && expense.valuations.length)
+  if (expense.currency !== "EUR" && !foreignFee) add(unsupportedPurchase);
+  if (foreignFee && expense.valuations.length)
     add(
       "Separate fee valuations are unsupported. Keep them for review or clear them only if the settlement value applies.",
     );
   if (
-    gbpFee &&
+    foreignFee &&
     (expense.items[0].vat !== "exempt" ||
       expense.items[0].business !== 10000 ||
       expense.date !== payments[0].date)
   )
     add(
-      "Only wholly business, exempt GBP fees dated on conversion are supported. Verify the fee statement first.",
+      "Only wholly business, VAT-exempt foreign fees dated on conversion are supported. Verify the fee statement first.",
     );
   if (!rentOnly && payments.some((payment) => nearBoundary(payment.date))) {
     if (!yearEndConversionFee(expenseDraft)) add(yearEndReview);
@@ -226,7 +227,7 @@ export function expensePreview(
   if (paid > expense.total) add("Payment exceeds the remaining balance.");
 
   const rentYears = reviewItems(expenseDraft, items, postings, add);
-  if (!reasons.size && gbpFee) {
+  if (!reasons.size && foreignFee) {
     postings.euer(61, feeValue, payments[0].date);
   } else if (!reasons.size) {
     postExpensePayments(expenseDraft, items, postings.euer);
@@ -254,9 +255,9 @@ export function currentConfirmation(expenseDraft: ExpenseDraft) {
   const { expense, payments } = expenseDraft;
   return (
     expense.confirmed &&
-    (expense.rule === rules.id || expense.rule === "DE-2026.3" || expense.rule === "DE-2026.2" ||
-      (expense.rule === "DE-2026.1" &&
-        !expense.items.some((item) => category2026[item.category] === 42) &&
+    expenseValidationRules(expense.rule, expense.currency)?.year === rules.year &&
+    (expense.rule !== "DE-2026.1" ||
+      (!expense.items.some((item) => category2026[item.category] === 42) &&
         !payments.some((payment) => payment.amount < expense.total)))
   );
 }

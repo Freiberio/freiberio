@@ -1,6 +1,6 @@
 /**
  * @file The statement can settle an invoice in any supported currency pair.
- * Only reviewed pairs may reach 2026 tax totals. See docs/accounting.md.
+ * Only EUR credits can reach 2026 tax totals. See docs/accounting.md.
  */
 
 import assert from "node:assert/strict";
@@ -63,12 +63,11 @@ function review(data: WorkspaceBackup) {
     date: payment.date, conversionDate: sale.date, source: sale.source,
   });
   return saleReview(ledger, payment, settlement, {}, {
-    selectedDate: sale.vatDate, entered, oneOff: false, reviewed: invoice.currency === "GBP",
+    selectedDate: sale.vatDate, entered, oneOff: false, reviewed: invoice.currency !== "EUR",
   });
 }
 
-test("all currency pairs reconcile but only EUR and reviewed GBP into EUR can post", () => {
-  const accepted: string[] = [];
+test("every invoice currency can post into EUR while every foreign balance stays in review", () => {
   for (const from of currencyCodes) {
     for (const to of currencyCodes) {
       const pair = from + " → " + to;
@@ -78,9 +77,11 @@ test("all currency pairs reconcile but only EUR and reviewed GBP into EUR can po
       assert.equal(bankBalances(ledger).get(row.id), row.amountMinor, pair);
       const decision = review(linked);
       const command = decision.command(true, true);
-      if (decision.eligible) {
-        accepted.push(pair);
+      assert.equal(decision.eligible, to === "EUR", pair);
+      if (to === "EUR") {
         const done = bankWrite(linked, command).backup;
+        assert.deepEqual(parseWorkspaceBackup(JSON.parse(JSON.stringify(done))), done, pair);
+        assert.equal(done.ledger!.conversions[0].rule, "DE-2026.5", pair);
         const report = summary(finance(done), "");
         assert.deepEqual(report.pending, [], pair);
         const net = from === "EUR" ? 10000 : 20000;
@@ -103,7 +104,18 @@ test("all currency pairs reconcile but only EUR and reviewed GBP into EUR can po
       assert.deepEqual(report.pending.map((item) => [item.id, item.reasons]), [[row.id, [separate]]], pair);
     }
   }
-  assert.deepEqual(accepted.sort(), ["EUR → EUR", "GBP → EUR"]);
+});
+
+test("a new foreign receipt cannot claim a confirmation under an earlier release", () => {
+  const linked = settle("USD", "EUR");
+  const done = bankWrite(linked, review(linked).command(true, true)).backup;
+  const [sale] = done.ledger!.conversions;
+  for (const rule of ["DE-2026.2", "DE-2026.3", "DE-2026.4"]) {
+    sale.rule = rule;
+    assert.throws(() => parseWorkspaceBackup(done), /Check payment amounts/);
+  }
+  delete sale.rule;
+  assert.throws(() => parseWorkspaceBackup(done), /Check payment amounts/);
 });
 
 test("an issued €119 sale credited as $130.90 stays paid and outside every tax worksheet", () => {
@@ -118,12 +130,12 @@ test("an issued €119 sale credited as $130.90 stays paid and outside every tax
   assert.equal(draft.ledger!.conversions[0].vatDate, null);
   assert.deepEqual(draft.ledger!.matches, linked.ledger!.matches);
   assert.deepEqual(draft.invoices, linked.invoices);
-  const forged = structuredClone(draft);
-  forged.ledger!.cashVatAcknowledged = true;
-  Object.assign(forged.ledger!.conversions[0], {
-    confirmed: true, rule: "DE-2026.4", vatDate: paid,
-  });
-  assert.throws(() => parseWorkspaceBackup(forged), /Check payment amounts/);
+  for (const rule of ["DE-2026.4", "DE-2026.5"]) {
+    const forged = structuredClone(draft);
+    forged.ledger!.cashVatAcknowledged = true;
+    Object.assign(forged.ledger!.conversions[0], { confirmed: true, rule, vatDate: paid });
+    assert.throws(() => parseWorkspaceBackup(forged), /Check payment amounts/);
+  }
   const mismatch = structuredClone(draft);
   mismatch.transactions![0].amountMinor++;
   assert.throws(() => parseWorkspaceBackup(mismatch), /Check payment amounts/);

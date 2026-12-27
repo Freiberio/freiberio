@@ -17,11 +17,13 @@ export const reportingRules = Object.freeze({
 
 // Retain earlier releases in the archive when the active list changes.
 // Restore checks a saved version independently of today's reporting choice.
-// Revisions 3 and 4 changed sale eligibility. The 2026 form coordinates,
+// Revisions 3–5 changed sales and fee eligibility. The 2026 form coordinates,
 // thresholds and effective interval are identical across these revisions.
 const revision2 = Object.freeze({ ...reportingRules, id: "DE-2026.2" as const });
 const revision3 = Object.freeze({ ...reportingRules, id: "DE-2026.3" as const });
-const archive = [revision2, revision3, reportingRules] as const;
+const revision4 = Object.freeze({ ...reportingRules, id: "DE-2026.4" as const });
+const archive = [revision2, revision3, revision4, reportingRules] as const;
+export type ReviewRevision = (typeof archive)[number]["id"];
 const releases = [reportingRules] as const;
 export const supportedYears = [...new Set(releases.map((r) => r.year))];
 const day = z.iso.date();
@@ -61,6 +63,9 @@ export function rulesById(id: string) {
  */
 export function expenseValidationRules(id: string | null, currency: string) {
   if (id === "DE-2026.1" && currency === "EUR") return rulesById("DE-2026.2");
+  // Older releases could confirm a foreign fee only for sterling. A new
+  // currency in the active fee map cannot legitimise an older decision.
+  if (id !== "DE-2026.5" && currency !== "EUR" && currency !== "GBP") return undefined;
   return id ? rulesById(id) : undefined;
 }
 
@@ -87,5 +92,6 @@ export function reviewMatches(record: Review, date: string) {
   // The active preview rechecks source dates and settlement currencies.
   // Unaffected reviews do not need a new decision.
   return !!saved && (saved.id === active?.id ||
-    (active?.id === "DE-2026.4" && (saved.id === revision2.id || saved.id === revision3.id)));
+    (active?.id === "DE-2026.5" &&
+      (saved.id === revision2.id || saved.id === revision3.id || saved.id === revision4.id)));
 }

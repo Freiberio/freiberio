@@ -23,7 +23,7 @@ import {
 import { ExternalDetails } from "./income-fields";
 import { type BankTransaction } from "@/lib/bank";
 import { useLanguage } from "./language-provider";
-import { CashVatAcknowledgement, SaleVatPeriod } from "./sale-vat";
+import { CashVatAcknowledgement, DailyVatDate, SaleVatPeriod } from "./sale-vat";
 import { VatPeriodField } from "./vat-period-field";
 import { useUnsavedChanges } from "./navigation";
 import { DrawerActions } from "./dialog";
@@ -115,11 +115,12 @@ export function RecordedSale({
     validDates,
     pendingFee,
     supportedPair,
-    sterling,
+    foreignSettlement,
+    dailyVat,
     canValue,
     suggest,
   } = settlement;
-  const rates = useVatRates(suggest ? "GBP" : null);
+  const rates = useVatRates(suggest && !dailyVat ? invoice.currency : null);
   const {
     timing,
     vatDate,
@@ -146,12 +147,17 @@ export function RecordedSale({
   // should leave that evidence untouched until the user edits the payment.
   const savedPayment =
     !edits && (!supportedPair ||
-      (!conversion.confirmed && !actions.skip && (sterling || pendingFee)));
+      (!conversion.confirmed && !actions.skip && (foreignSettlement || pendingFee)));
   useUnsavedChanges(changed && !actions.busy, t("Discard unsaved changes?"));
 
   function changeDetail(patch: Partial<typeof details>) {
     setDetails({ ...details, ...patch });
     if (patch.date || patch.conversionDate) setOneOff(false);
+    setReviewed(false);
+  }
+
+  function changeVatDate(day: string) {
+    setDate(day);
     setReviewed(false);
   }
 
@@ -372,7 +378,16 @@ export function RecordedSale({
           {(timing === "receipt" || timing === "service") && (
             <SaleVatPeriod data={data} date={vatDate} service={timing === "service"} previous={conversion.vatDate} />
           )}
-          {timing === "manual" && (
+          {timing === "manual" && dailyVat && (
+            <DailyVatDate
+              data={data}
+              service={invoice.serviceDate}
+              receipt={details.date}
+              value={vatDate}
+              change={changeVatDate}
+            />
+          )}
+          {timing === "manual" && !dailyVat && (
             <div className="finance-stack">
               <small>
                 {t("Service completed on {date}", {
@@ -387,11 +402,8 @@ export function RecordedSale({
                 reference={invoice.serviceDate}
                 payment={details.date}
                 source="invoice"
-                showMonth={sterling}
-                onChange={(day) => {
-                  setDate(day);
-                  setReviewed(false);
-                }}
+                showMonth={foreignSettlement}
+                onChange={changeVatDate}
               />
             </div>
           )}
@@ -399,8 +411,8 @@ export function RecordedSale({
             currency={invoice.currency}
             date={details.date}
             vatDate={vatDate ?? invoice.serviceDate}
-            required={sterling}
-            review={suggest ? { rates, suggestions } : undefined}
+            required={foreignSettlement}
+            review={suggest ? { rates, suggestions, dailyVat } : undefined}
             values={explicit}
             set={(valuations) => {
               setRates(valuations);
@@ -418,7 +430,7 @@ export function RecordedSale({
           rate={current.rate}
           fee={current.fee}
           unit={current.feeCurrency}
-          income={sterling ? valuations.find(
+          income={foreignSettlement ? valuations.find(
             (valuation) =>
               valuation.purpose === "income" &&
               valuation.date === details.date,
@@ -533,7 +545,7 @@ export function RecordedSale({
             form={formId}
             disabled={actions.busy || !validDates || !validFee}
             eligible={eligible}
-            confirmLabel={sterling ? t("Complete tax review") : undefined}
+            confirmLabel={foreignSettlement ? t("Complete tax review") : undefined}
             confirmed={preserved}
             advancesBatch={!!actions.skip}
             unchanged={!changed}

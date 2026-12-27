@@ -1,5 +1,5 @@
 /**
- * @file DE-2026.4 form mappings and preview parameters for the 2026 calculator.
+ * @file DE-2026.5 form mappings and preview parameters for the 2026 calculator.
  * See the BMF forms, ELSTER instructions and unverified category assumptions in
  * docs/accounting.md#form-definitions-and-assumptions.
  */
@@ -106,7 +106,7 @@ export const category2026 = {
  * cents. A changed interpretation needs an explicit compatibility decision.
  */
 export const rules2026 = {
-  id: "DE-2026.4",
+  id: "DE-2026.5",
   year: 2026,
   validFrom: "2026-01-01",
   validThrough: "2026-12-31",

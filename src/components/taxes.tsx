@@ -9,7 +9,7 @@
 import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { statementParty } from "@/lib/bank";
-import { unsupportedSettlement } from "@/lib/accounting/2026/eligibility";
+import { unsupportedSale, unsupportedSettlement } from "@/lib/accounting/2026/eligibility";
 import {
   ArrowRight,
   CalendarDays,
@@ -490,7 +490,7 @@ const separateReasons = new Set<Message>([
   "Check the tax treatment.",
   "Automatic reporting is unavailable for this currency or transaction. Record it here and report it separately.",
   "Foreign purchases are for reconciliation only. EUR valuations cannot enable reporting.",
-  "Automatic GBP reporting requires one VAT treatment on a regular VAT invoice settled in EUR.",
+  unsupportedSale,
   "Review the year-end allocation for recurring payments.",
   "Check advance payments separately.",
   "Review invoice lines with different VAT timing separately.",

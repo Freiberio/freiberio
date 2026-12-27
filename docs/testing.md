@@ -126,6 +126,7 @@ BANK_TEST_MATRIX=1 BANK_TEST_IMPORTS=1 node --import tsx tests/browser/bank-brow
 BANK_TEST_MATRIX=1 BANK_TEST_INCOME=1 node --import tsx tests/browser/bank-browser.ts
 BANK_TEST_MATRIX=1 BANK_TEST_VAT=1 node --import tsx tests/browser/bank-browser.ts
 BANK_TEST_MATRIX=1 BANK_TEST_CURRENCY=1 node --import tsx tests/browser/bank-browser.ts
+BANK_TEST_MATRIX=1 BANK_TEST_CURRENCY=converted node --import tsx tests/browser/bank-browser.ts
 BANK_TEST_MATRIX=1 BANK_TEST_VAT=sales node --import tsx tests/browser/bank-browser.ts
 BANK_TEST_MATRIX=1 BANK_TEST_LOCALE=en node --import tsx tests/browser/bank-browser.ts
 BANK_TEST_MATRIX=1 BANK_TEST_LOCALE=de node --import tsx tests/browser/bank-browser.ts
@@ -134,7 +135,9 @@ BANK_TEST_MATRIX=1 BANK_TEST_DRAWERS=1 node --import tsx tests/browser/bank-brow
 BANK_TEST_MATRIX=1 BANK_TEST_UX=after node --import tsx tests/browser/bank-browser.ts
 ```
 
-Run `node --import tsx tests/unit/settlement-currencies.test.ts` for the [currency matrix](../tests/unit/settlement-currencies.test.ts). Each pair must reconcile the full invoice and bank credit. Check exact fields for the two eligible pairs and a blocked confirmation for every other pair. The [browser check](../tests/browser/settlement-currencies-browser.ts) uses a new USD credit on desktop and a DE-2026.3 confirmation on mobile. Open **Review separately**, close without saving, then correct the receipt date. Compare the encrypted workspace after each step.
+Run `node --import tsx tests/unit/settlement-currencies.test.ts` for the [currency matrix](../tests/unit/settlement-currencies.test.ts). Each pair must reconcile the full invoice and bank credit. Check exact fields for all 17 pairs credited in EUR and a blocked sale confirmation for all 272 pairs credited in another currency. The [browser check](../tests/browser/settlement-currencies-browser.ts) with `BANK_TEST_CURRENCY=1` uses a new USD credit on desktop and a DE-2026.3 confirmation on mobile. Open **Review separately**, close without saving, then correct the receipt date. Compare the encrypted workspace after each step.
+
+Run `node --import tsx tests/unit/foreign-settlements.test.ts` for [receipt dates, VAT rates, rounding, fees and reversals](../tests/unit/foreign-settlements.test.ts). With `BANK_TEST_CURRENCY=converted`, compare a suggested USD rate on desktop with documented daily KWD evidence on mobile. Check that the USD lookup requests only the public table and KWD sends no request. Switching VAT events within the month must require fresh review for KWD.
 
 For [sales VAT timing](accounting.md#vat-reporting-period), run `node --import tsx tests/unit/sale-vat-period.test.ts`. Check the taxable base and collected VAT by period, annual totals and pending reviews. Try a forged VAT day, a corrected receipt, an EU service in another quarter and a GBP receipt converted later. Restore an older inconsistent decision and verify the source, match and history after explicit reconfirmation.
 

@@ -27,6 +27,7 @@ import {
   nearBoundary,
   yearEndConversionFee,
 } from "./accounting";
+import { supportsSettlement } from "./accounting/2026/currency";
 import { cashSale, invoiceTiming } from "./accounting/2026/sale-timing";
 import { expenseValidationRules, reportingRules, savedReviewRules } from "./tax-rules";
 import { convert, rateFromAmounts, settlement, euros } from "./exchange";
@@ -254,8 +255,8 @@ export function validateLedger(data: Finance) {
       );
     if (conversion.oneOff)
       requireValid(
-        payment.currency === "GBP" &&
-          row.currencyCode === "EUR" &&
+        payment.currency !== "EUR" &&
+          supportsSettlement(payment.currency, row.currencyCode) &&
           (nearBoundary(payment.date) || nearBoundary(conversion.date)),
       );
     const result = settlement(

@@ -152,7 +152,8 @@ Acceptance: tests use only synthetic data and prove that one account cannot read
 Keep the first release focused on Freiberufler in Germany using EÜR. Continue to test the boundaries of unsupported cases.
 
 - [ ] Review [VAT-exempt professional services](accounting.md#vat-exempt-professional-services) as one change covering invoicing, mixed treatments, external and direct income, cash receipts, input VAT and tax fields. Implementation remains deferred.
-- [ ] Evaluate additional foreign currency settlements, asset pooling, special depreciation, disposals and further year-end cases only with verified rules and independent examples.
+- [ ] **Foreign currency balances (stage 3).** Extend [full conversions into EUR](accounting.md#settlement-currencies-in-2026) to money retained in a foreign account, including EUR invoices paid into it. Track each original receipt and its EUR value, subsequent partial or pooled exchanges, fees and remaining balances. Verify how to assign costs and realised gains or losses before posting. Test a balance carried across year end, a later source-account import, reversals and restore. Reconcile each currency to the statement without counting sales or VAT twice.
+- [ ] Evaluate asset pooling, special depreciation, disposals and further year-end cases only with verified rules and independent examples.
 - [ ] Assess the [ELSTER worksheet assistant](accounting.md#planned-elster-submission-assistant) separately from recording a submission. Automatic filing, [live bank connections](encryption.md#bank-statements-and-future-connections), receipt recognition and native apps are outside the first release.
 
 ## Hosted document storage

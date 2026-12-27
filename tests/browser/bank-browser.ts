@@ -19,7 +19,8 @@ import { switchLanguage } from "./language-browser";
 import { categorisationWorkspace } from "../fixtures/bank-categorisation";
 import { allocate, receivables } from "../fixtures/receivables";
 import { foreignCredit, previouslyConfirmedCredit } from "../fixtures/foreign-credit";
-import { checkForeignCredit } from "./settlement-currencies-browser";
+import { convertedReceipt } from "../fixtures/converted-receipt";
+import { checkConvertedReceipt, checkForeignCredit } from "./settlement-currencies-browser";
 import { checkSaleVatPeriod } from "./sale-vat-period-browser";
 import { checkImports } from "./imports-browser";
 import { checkSplits } from "./split-browser";
@@ -71,6 +72,7 @@ async function main() {
       ["en", true],
     ] as const;
     const testCurrency = process.env.BANK_TEST_CURRENCY;
+    const testConverted = testCurrency === "converted";
     const cases =
       testCurrency ||
       process.env.BANK_TEST_STOCK ||
@@ -129,6 +131,8 @@ async function main() {
       let backup;
       if (process.env.BANK_TEST_STOCK) backup = stockWorkspace();
       else if (process.env.BANK_TEST_CORE) backup = coreWorkspace();
+      else if (testConverted)
+        backup = narrow ? convertedReceipt("KWD", "3.1", 31000) : convertedReceipt("USD", "0.9", 90000);
       else if (testCurrency)
         backup = narrow ? previouslyConfirmedCredit() : foreignCredit();
       else if (testSalePeriods)
@@ -223,9 +227,15 @@ async function main() {
       page.setDefaultTimeout(15000);
       const pageErrors: string[] = [];
       page.on("pageerror", (err) => pageErrors.push(err.message));
-      await context.route("**/api/reference/vat-rates", (route) =>
-        route.fulfill({ json: { "2026-12-GBP": "0.8" } }),
-      );
+      const rateRequests: string[] = [];
+      await context.route("**/api/reference/vat-rates*", (route) => {
+        assert.equal(route.request().method(), "GET");
+        assert.equal(route.request().postData(), null);
+        rateRequests.push(route.request().url());
+        return route.fulfill({
+          json: { "2026-12-GBP": "0.8", ...(testConverted && { "2026-12-USD": "1.25" }) },
+        });
+      });
       await page.goto(origin + (process.env.BANK_TEST_STOCK ? "/expenses" : "/bank"));
       await page.getByLabel("Recovery key", { exact: true }).fill(secret);
       await page
@@ -370,7 +380,12 @@ async function main() {
         };
         if (process.env.BANK_TEST_CORE)
           await checkCore(page, locale, routeTo, snapshot);
-        else if (testCurrency)
+        else if (testConverted) {
+          await checkConvertedReceipt(page, locale, snapshot);
+          // Development can mount effects twice. Every request must fetch
+          // the complete public table, without a date or currency parameter.
+          assert.deepEqual([...new Set(rateRequests)], narrow ? [] : [origin + "/api/reference/vat-rates"]);
+        } else if (testCurrency)
           await checkForeignCredit(page, locale, snapshot);
         else if (testSalePeriods)
           await checkSaleVatPeriod(page, locale, snapshot);
@@ -390,6 +405,7 @@ async function main() {
         assert.deepEqual(pageErrors, []);
         await context.close();
         console.log(
+          testConverted ? "Foreign invoice into EUR passed" :
           testCurrency ? "Foreign credit review passed" :
           process.env.BANK_TEST_CORE
             ? "Core accounting passed"

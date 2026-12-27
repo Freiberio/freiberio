@@ -1,5 +1,5 @@
 /**
- * @file Read-only sales VAT period and the first cash VAT acknowledgement.
+ * @file Sales VAT source dates and the first cash VAT acknowledgement.
  * Reviewers correct dates at source. The vault persists the acknowledgement
  * only when a qualifying sale is actually confirmed.
  */
@@ -41,6 +41,41 @@ export function SaleVatPeriod({
         </small>
       )}
     </div>
+  );
+}
+
+/**
+ * Only for treatments with a manual period and a daily quote. A month
+ * selector cannot distinguish two eligible events in the same month.
+ */
+export function DailyVatDate({
+  data, service, receipt, value, change,
+}: {
+  data: Finance;
+  service: string;
+  receipt: string;
+  value: string | null;
+  change: (date: string) => void;
+}) {
+  const { t, formatDay, dateLocale } = useLanguage();
+  if (service === receipt && value === service)
+    return <SaleVatPeriod data={data} date={service} service />;
+  const dates = service === receipt ? [service] : [service, receipt];
+  const selected = value && dates.includes(value) ? value : "";
+  return (
+    <label>
+      {t("VAT valuation date")}
+      <select value={selected} required onChange={(event) => change(event.target.value)}>
+        {!selected && <option value="" disabled>{t("Select…")}</option>}
+        {dates.map((day) => (
+          <option key={day} value={day}>
+            {t(day === service ? "VAT period based on service on {date}" : "VAT period based on payment on {date}", {
+              date: formatDay(day),
+            })} · {formatVatPeriod(day, taxSettingsOn(data, day).vatFrequency, dateLocale)}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

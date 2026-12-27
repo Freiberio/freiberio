@@ -535,7 +535,7 @@ export async function checkCategorisation(
     await save("Complete tax review");
     const corrected = (await snapshot()).ledger!;
     const record = corrected.classifications.find((entry) => entry.reference === "Service D")!;
-    assert.equal(record.rule, "DE-2026.4");
+    assert.equal(record.rule, "DE-2026.5");
     assert.equal(record.vatDate, "2026-12-16");
     assert.equal(JSON.parse(corrected.history.at(-1)!.before).vatDate, "2026-01-01");
     return;

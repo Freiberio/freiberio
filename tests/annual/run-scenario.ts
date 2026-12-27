@@ -333,7 +333,7 @@ export async function runScenario(scenario: Scenario, driver: Driver, restore = 
             const paid = transaction(book, ref).date;
             // Accept the same-day gross EÜR suggestion. The VAT quote is
             // independent fictional evidence, never a live lookup.
-            valuations.push(...suggestedSaleRates({}, step.vatDate, paid, conversion.date,
+            valuations.push(...suggestedSaleRates(business.billingCurrency, {}, step.vatDate, paid, conversion.date,
               conversion.rate, conversion.source));
             valuations.push({
               currency: "GBP", purpose: "vat", date: step.vatDate, rate: quote,

@@ -51,15 +51,16 @@ function books() {
 
 test("only the reviewed 2026 release is available, with inclusive calendar boundaries", () => {
   assert.deepEqual(supportedYears, [2026]);
-  assert.equal(rulesForYear(2026)?.id, "DE-2026.4");
-  assert.equal(rulesForDate("2026-01-01"), rulesById("DE-2026.4"));
-  assert.equal(rulesForDate("2026-12-31")?.id, "DE-2026.4");
+  assert.equal(rulesForYear(2026)?.id, "DE-2026.5");
+  assert.equal(rulesForDate("2026-01-01"), rulesById("DE-2026.5"));
+  assert.equal(rulesForDate("2026-12-31")?.id, "DE-2026.5");
   for (const date of ["2025-12-31", "2026-02-29", "2026-09-31", "2027-01-01", "2026-04", ""]) {
     assert.equal(rulesForDate(date), undefined);
   }
   assert.equal(rulesById("DE-2026.2")?.year, 2026);
   assert.equal(rulesById("DE-2026.3")?.year, 2026);
-  assert.equal(rulesById("DE-2026.5"), undefined);
+  assert.equal(rulesById("DE-2026.4")?.year, 2026);
+  assert.equal(rulesById("DE-2026.6"), undefined);
   assert.equal(inVatPeriod("2027-03-01", "Q1", 2026), false);
   assert.equal(inVatPeriod("2025-03-01", "03", 2026), false);
   const data = finance(books());
@@ -77,9 +78,9 @@ test("only the reviewed 2026 release is available, with inclusive calendar bound
 test("2026 reference books preserve exact fields, FX, bank fees, timing and rounded VAT after restore", () => {
   const source = parseWorkspaceBackup(JSON.parse(JSON.stringify(books())));
   const b = source.ledger!;
-  assert.ok(b.expenses.filter((e) => e.confirmed).every((e) => e.rule === "DE-2026.4"));
-  assert.equal(b.classifications[0].rule, "DE-2026.4");
-  assert.equal(b.conversions[0].rule, "DE-2026.4");
+  assert.ok(b.expenses.filter((e) => e.confirmed).every((e) => e.rule === "DE-2026.5"));
+  assert.equal(b.classifications[0].rule, "DE-2026.5");
+  assert.equal(b.conversions[0].rule, "DE-2026.5");
   const changed = taxChange(move(source, "2026-09-01", "Hamburg"), "2026-07-01", "SMALL_BUSINESS", "YEARLY");
   const restored = parseWorkspaceBackup(JSON.parse(JSON.stringify(changed)));
   assert.deepEqual(restored.invoices, source.invoices);
@@ -103,18 +104,20 @@ test("2026 reference books preserve exact fields, FX, bank fees, timing and roun
   }
 });
 
-test("revision 3 keeps unaffected confirmations, source dates and the cash VAT acknowledgement", () => {
+test("revisions 3 and 4 keep unaffected confirmations, source dates and the cash VAT acknowledgement", () => {
   // JSON omits optional statement fields whose in-memory value is undefined.
   const saved = parseWorkspaceBackup(JSON.parse(JSON.stringify(books())));
   const expected = summary(finance(saved), "Q4");
   const ledger = saved.ledger!;
-  for (const record of [...ledger.expenses, ...ledger.conversions, ...ledger.classifications])
-    if (record.confirmed) record.rule = "DE-2026.3";
-  const restored = parseWorkspaceBackup(JSON.parse(JSON.stringify(saved)));
-  assert.deepEqual(restored, saved);
-  assert.deepEqual(summary(finance(restored), "Q4"), expected);
-  delete ledger.cashVatAcknowledged;
-  assert.throws(() => parseWorkspaceBackup(saved), /Check payment amounts/);
+  for (const rule of ["DE-2026.3", "DE-2026.4"]) {
+    for (const record of [...ledger.expenses, ...ledger.conversions, ...ledger.classifications])
+      if (record.confirmed) record.rule = rule;
+    const restored = parseWorkspaceBackup(JSON.parse(JSON.stringify(saved)));
+    assert.deepEqual(restored, saved);
+    assert.deepEqual(summary(finance(restored), "Q4"), expected);
+    delete restored.ledger!.cashVatAcknowledged;
+    assert.throws(() => parseWorkspaceBackup(restored), /Check payment amounts/);
+  }
 });
 
 test("legacy unversioned sales and classifications stay readable without rewriting their backup", () => {
@@ -146,7 +149,7 @@ test("legacy unversioned sales and classifications stay readable without rewriti
     const entry = kind === "bank" ? updated.classifications[0] : updated.conversions[0];
     assert.equal(entry.confirmed, false);
     assert.equal(entry.rule, null);
-    assert.equal(JSON.parse(updated.history.at(-1)!.before).rule, "DE-2026.4");
+    assert.equal(JSON.parse(updated.history.at(-1)!.before).rule, "DE-2026.5");
   }
 });
 
@@ -215,7 +218,7 @@ test("other years can be recorded and reviewed without using 2026 confirmations 
 test("rent recognised in 2026 retains the January 2027 payment date on its contribution", () => {
   const data = finance(exampleBackup());
   const expense = newExpense("REGULAR", "2026-12-12", 32000);
-  Object.assign(expense, { supplier: "Office", confirmed: true, rule: "DE-2026.4" });
+  Object.assign(expense, { supplier: "Office", confirmed: true, rule: "DE-2026.5" });
   Object.assign(expense.items[0], { category: "homeRent", vat: "exempt", rentPeriod: "2026-12", rentDueDate: "2027-01-03" });
   data.ledger.expenses.push(expense);
   const paymentId = crypto.randomUUID();

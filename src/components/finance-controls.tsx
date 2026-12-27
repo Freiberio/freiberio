@@ -29,6 +29,7 @@ import type { Message } from "@/lib/i18n";
 import { undoConflict, type BankSaveResult } from "@/lib/ledger";
 import { reportingRules } from "@/lib/tax-rules";
 import type { Field } from "@/lib/accounting";
+import { matchesVatQuoteDate } from "@/lib/accounting/2026/currency";
 
 /**
  * Keep a readable preview before confirmation, without repeating the same VAT entry
@@ -392,7 +393,7 @@ export function Valuations({
   assets?: boolean;
   vatDate?: string;
   vatAmount?: number;
-  review?: { rates: Rates; suggestions: Valuation[] };
+  review?: { rates: Rates; suggestions: Valuation[]; dailyVat: boolean };
   required?: boolean;
 }) {
   const { t, formatRate, dateLocale, formatDay } = useLanguage();
@@ -454,8 +455,10 @@ export function Valuations({
             );
           } catch {}
         }
+        const dailyVat = purpose === "vat" && review?.dailyVat;
         const wrongDay = value && review && (purpose === "vat"
-          ? value.date.slice(0, 7) !== vatDate?.slice(0, 7) : value.date !== date);
+          ? !vatDate || !matchesVatQuoteDate(currency, value.date, vatDate)
+          : value.date !== date);
         const incomplete = !preview || !value?.date || !value.source.trim() || wrongDay;
         const showQuote = review && value && !incomplete && !editing[purpose];
         const editor = (
@@ -488,9 +491,11 @@ export function Valuations({
             {required && (
               <p>
                 {t(
-                  purpose === "vat"
-                    ? "Use the applicable BMF monthly rate or an authorised documented rate."
-                    : "Use the documented EUR value when the funds first became available.",
+                  purpose === "income"
+                    ? "Use the documented EUR value when the funds first became available."
+                    : dailyVat
+                      ? "No BMF monthly rate is listed for this currency. Enter a documented rate for the VAT date."
+                      : "Use the applicable BMF monthly rate or an authorised documented rate.",
                 )}
               </p>
             )}
@@ -516,7 +521,7 @@ export function Valuations({
                       }
                     />
                   </label>
-                  {purpose === "vat" && (
+                  {purpose === "vat" && !dailyVat && (
                     <button
                       type="button"
                       className="button secondary"
