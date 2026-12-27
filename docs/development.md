@@ -55,8 +55,8 @@ Keep account access separate from mandatory [workspace initialization](encryptio
 | URL                 | View                                        |
 | ------------------- | ------------------------------------------- |
 | `/`                 | Signed-in home overview                     |
-| `/tracker`          | Timer and time entries                      |
-| `/reports`          | Filters, bulk billing status and CSV export |
+| `/tracker`          | Timer, time edits, bulk billing and invoice selection |
+| `/reports`          | Read-only time list, filters, totals and CSV export |
 | `/clients`          | Client management                           |
 | `/projects`         | Projects & Clients landing page with client filter |
 | `/business-profile` | Business details and address                |
@@ -98,6 +98,7 @@ See [issuing and PDF export](invoicing-roadmap.md#issuing-and-pdf-export). The b
 - Drafts snapshot descriptions, source durations, quantities, unit rates and VAT. Each draft has one currency. Preserve exact seconds until the billable quantity is edited. Calculate money in integer minor units with half-up line rounding; calculate VAT from the rounded net line amount.
 - Linked time remains Billable but is reserved by the encrypted snapshot’s `invoiceLineId`. It cannot be edited, deleted or reassigned while linked. Removing a line/deleting a draft releases it. Browser graph validation, draft versions and ciphertext revision checks protect against duplicate linking and stale edits.
 - Time-entry statuses are Billable, Non-billable and Billed. Do not introduce “Unbilled” as a replacement for Billable, or conflate these statuses with future invoice/payment states.
+- In Tracker, select completed entries on the current page to change billing status. A draft or issued invoice locks its linked time. Only unlinked Billable entries for one client and currency can start an invoice. Reports displays running and finished entries and links to existing invoices. Use Tracker to change or continue work.
 - VAT choices are Not set yet, 0%, 7%, 19%. There is no custom-rate field. Numeric rates are persisted, so historical nonstandard rates stay readable and unchanged when editing other data. Unset VAT is incomplete, not zero; the final total remains undetermined.
 - 0% requires a reason. Five common service cases are offered with explanatory dropdown text. The visible export label is “This is an export outside of the EU”. The historical internal enum `OUTSIDE_GERMANY` is retained; its help refers to qualifying services and place of supply. Do not choose VAT treatment from a client's country alone. Specific exemptions require additional explanation; legacy reasons remain editable only when already saved.
 - Invoicing covers professional services. Automatic FX pricing, payment collection and live bank synchronization are outside the current scope.
@@ -109,6 +110,8 @@ See [the invoicing roadmap](invoicing-roadmap.md) for detailed decisions, refere
 Home highlights time ready to invoice, drafts and upcoming deadlines. VAT reminders depend on the saved filing frequency. Until that is set, Home shows only income-tax dates and links to Tax details. The default destination is `/`. Time tracking is at `/tracker`.
 
 The unlocked browser computes the dashboard from the complete decrypted snapshot and bounds the requested reporting period to at most 367 days. Aggregates cover all matching entries, including archived projects, rather than the tracker's first page. The old dashboard HTTP endpoint is retired. Month/year boundaries follow the browser's local timezone and entry start dates. Running timers and non-billable time do not contribute to earnings. Earnings use current project → client → business rates, retain exact seconds, round once per project, keep currencies separate and explicitly flag missing rates. These are estimates before VAT, not paid income or immutable invoice amounts. Zero is a valid rate. Draft amounts remain their saved snapshots; they are displayed separately and are never added to earnings. “Ready to invoice” covers all completed Billable entries not already reserved in a draft.
+
+Home shows **Time by project** when any work has ended. The five largest totals cover all dates, including non-billable time, invoice-linked work and archived projects. Each bar shows a share of the total for all projects. Running timers and future end times stay out until the work ends.
 
 Reports shows **Unbilled, including drafts** for the selected period and filters. It includes completed billable time assigned to drafts. Compare it with Home only after accounting for the date range, filters and reserved time. The unit test covers a common period with 24 hours available and 7 hours reserved.
 

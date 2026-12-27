@@ -14,6 +14,7 @@ import {
   ClipboardList,
   Landmark,
   CalendarDays,
+  ChartNoAxesGantt,
   Clock3,
   ExternalLink,
   Plus,
@@ -22,8 +23,41 @@ import {
 } from "lucide-react";
 import { vatFrequencyOptions } from "@/lib/billing";
 import { dashboardPeriod, type DashboardData } from "@/lib/dashboard";
+import { projectColorCss } from "@/lib/project-colors";
 import { bankClassificationPath, invoicePath, profilePaths, taxReviewPath, workspacePaths } from "@/lib/routes";
 import { WorkspaceLink } from "./navigation";
+
+/** Project time covers all dates, independently of the earnings period. */
+function ProjectTime({ time }: { time: DashboardData["projectTime"] }) {
+  const { t, hours } = useLanguage();
+  if (!time.topProjects.length) return null;
+
+  return (
+    <section className="home-card project-breakdown" aria-labelledby="project-time-title">
+      <header className="home-card-heading">
+        <h2 id="project-time-title">
+          <ChartNoAxesGantt size={19} aria-hidden="true" />
+          {t("Time by project")}
+        </h2>
+        <span className="home-muted">{t("Top 5 · completed entries across all dates")}</span>
+      </header>
+      {time.topProjects.map((project) => (
+        <div className="bar-row" key={project.id}>
+          <span title={project.name}>{project.name}</span>
+          <div className="bar-track" aria-hidden="true">
+            <div
+              style={{
+                width: `${(project.seconds / time.totalSeconds) * 100}%`,
+                background: projectColorCss(project.color),
+              }}
+            />
+          </div>
+          <strong>{hours(project.seconds)}</strong>
+        </div>
+      ))}
+    </section>
+  );
+}
 
 /**
  * Refresh the overview on focus, cross-tab storage changes and a timer so totals and
@@ -259,6 +293,8 @@ export function HomeDashboard({
               </p>
             </section>
           </div>
+
+          <ProjectTime time={data.projectTime} />
 
           <div className="home-detail-grid">
             <section className={data.draftCount ? "home-card" : "home-card home-no-drafts"} aria-labelledby="drafts-title">

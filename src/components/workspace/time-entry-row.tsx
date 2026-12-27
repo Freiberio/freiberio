@@ -1,9 +1,9 @@
 /**
- * @file A single time entry in Tracker or Reports. Reserved time opens its
- * linked invoice. Continuing it starts a separate timer for the same work.
+ * @file Read-only time row with optional Tracker controls. Both screens
+ * link to the invoice that reserves or bills the entry.
  */
 
-import { Check, Pencil, Play, Square, Trash2 } from "lucide-react";
+import { Check, Pencil, Play, Trash2 } from "lucide-react";
 import { projectColorCss } from "@/lib/project-colors";
 import { invoicePath } from "@/lib/routes";
 import {
@@ -18,53 +18,49 @@ import { WorkspaceLink } from "../navigation";
 import type { WorkspaceView } from "./use-workspace-view";
 import type { WorkspaceActions } from "./workspace-dialog";
 
-type RowActions = {
-  entry: Entry;
+export type TrackerControls = {
+  view: Pick<WorkspaceView, "selected" | "setSelected">;
+  loading: boolean;
   running: boolean;
   actions: WorkspaceActions;
 };
 
-function EntryActions({ entry, running, actions }: RowActions) {
+/** Continue starts a separate timer. Even billed work starts fresh as Billable. */
+function EntryActions({
+  entry,
+  tracker,
+}: {
+  entry: Entry;
+  tracker: TrackerControls;
+}) {
   const { t } = useLanguage();
-  const { busy, open, mutate } = actions;
+  const { busy, open, mutate } = tracker.actions;
   return (
     <div className="row-actions entry-actions">
-      {entry.endedAt ? (
-        <button
-          className="icon-button"
-          disabled={
-            busy ||
-            running ||
-            entry.project.archived ||
-            entry.project.client.archived
-          }
-          title={t("Start a new timer for this work")}
-          aria-label={t("Continue {description}", {
+      <button
+        className="icon-button"
+        disabled={
+          busy ||
+          tracker.running ||
+          entry.project.archived ||
+          entry.project.client.archived
+        }
+        title={t("Start a new timer for this work")}
+        aria-label={t("Continue {description}", {
+          description: entry.description,
+        })}
+        onClick={() =>
+          void mutate({
+            action: "start",
             description: entry.description,
-          })}
-          onClick={() =>
-            void mutate({
-              action: "start",
-              description: entry.description,
-              projectId: entry.projectId,
-              status:
-                entry.status === "NON_BILLABLE" ? "NON_BILLABLE" : "UNBILLED",
-            })
-          }
-        >
-          <Play size={16} />
-        </button>
-      ) : (
-        <button
-          className="icon-button stop-icon"
-          disabled={busy}
-          title={t("Stop timer")}
-          aria-label={t("Stop this timer")}
-          onClick={() => void mutate({ action: "stop", id: entry.id })}
-        >
-          <Square size={15} />
-        </button>
-      )}
+            projectId: entry.projectId,
+            status:
+              entry.status === "NON_BILLABLE" ? "NON_BILLABLE" : "UNBILLED",
+          })
+        }
+      >
+        <Play size={16} />
+      </button>
       {!entry.invoiceLine && (
         <ActionMenu
           className="icon-button entry-menu"
@@ -118,50 +114,102 @@ function EntryActions({ entry, running, actions }: RowActions) {
   );
 }
 
-/** Reports can reclassify any completed, unreserved row. Tracker selects Billable rows only. */
-export function TimeEntryRow({
+/** Tracker groups by start day. Report rows need both dates across midnight. */
+function EntryTiming({
   entry,
-  report,
-  running,
   now,
-  selected,
-  setSelected,
-  actions,
-}: RowActions & {
-  report: boolean;
+  report,
+}: {
+  entry: Entry;
   now: number | null;
-  selected: boolean;
-  setSelected: WorkspaceView["setSelected"];
+  report: boolean;
 }) {
   const { t, dateLocale } = useLanguage();
-  const time = (iso: string) =>
-    new Date(iso).toLocaleTimeString(dateLocale, {
+  const start = new Date(entry.startedAt);
+  const end = entry.endedAt ? new Date(entry.endedAt) : null;
+  const crossesDay = end && localDate(start) !== localDate(end);
+  const time = (date: Date) =>
+    date.toLocaleTimeString(dateLocale, {
       hour: "2-digit",
       minute: "2-digit",
       hour12: false,
     });
+  const duration =
+    entry.durationSeconds ??
+    (now ? Math.max(0, (now - start.getTime()) / 1000) : 0);
+
+  return (
+    <>
+      <div className="entry-times">
+        {report && (
+          <span className="entry-date">
+            {start.toLocaleDateString(
+              dateLocale,
+              crossesDay
+                ? { dateStyle: "short" }
+                : { day: "numeric", month: "short" },
+            )}
+          </span>
+        )}
+        <span>
+          {time(start)} <span className="time-dash">–</span>{" "}
+          {report && crossesDay && (
+            <span className="entry-date">
+              {end.toLocaleDateString(dateLocale, { dateStyle: "short" })}{" "}
+            </span>
+          )}
+          {end ? time(end) : t("Now")}
+        </span>
+        {!report && crossesDay && (
+          <span className="entry-date">
+            {t("Ends")} {end.toLocaleDateString(dateLocale)}
+          </span>
+        )}
+      </div>
+      <strong className="duration">{formatDuration(duration)}</strong>
+    </>
+  );
+}
+
+/** Only Tracker supplies controls. Report rows also show the date and any running time. */
+export function TimeEntryRow({
+  entry,
+  now,
+  tracker,
+}: {
+  entry: Entry;
+  now: number | null;
+  tracker?: TrackerControls;
+}) {
+  const { t } = useLanguage();
+  const statusClass = `status-badge ${entry.status.toLowerCase()}`;
+  const status = (
+    <>
+      {entry.status === "BILLED" && <Check size={12} />}{" "}
+      {t(statusLabels[entry.status])}
+    </>
+  );
+  const timing = <EntryTiming entry={entry} now={now} report={!tracker} />;
+
   return (
     <div className={`entry-row ${!entry.endedAt ? "is-running" : ""}`}>
-      <input
-        className="row-check"
-        type="checkbox"
-        aria-label={t("Select {description}", {
-          description: entry.description,
-        })}
-        disabled={
-          !entry.endedAt ||
-          !!entry.invoiceLine ||
-          (!report && entry.status !== "UNBILLED")
-        }
-        checked={selected}
-        onChange={(ev) =>
-          setSelected((s) =>
-            ev.target.checked
-              ? [...s, entry.id]
-              : s.filter((id) => id !== entry.id),
-          )
-        }
-      />
+      {tracker && (
+        <input
+          className="row-check"
+          type="checkbox"
+          aria-label={t("Select {description}", {
+            description: entry.description,
+          })}
+          disabled={tracker.loading || tracker.actions.busy || !!entry.invoiceLine}
+          checked={tracker.view.selected.includes(entry.id)}
+          onChange={(ev) => {
+            const checked = ev.target.checked;
+            tracker.view.setSelected((ids) =>
+              checked ? [...ids, entry.id] : ids.filter((id) => id !== entry.id),
+            );
+          }}
+        />
+      )}
       <span
         className="project-stripe"
         style={{ background: projectColorCss(entry.project.color) }}
@@ -174,13 +222,15 @@ export function TimeEntryRow({
           >
             {entry.description}
           </WorkspaceLink>
-        ) : (
+        ) : tracker ? (
           <button
             className="entry-description"
-            onClick={() => actions.open({ kind: "entry", item: entry })}
+            onClick={() => tracker.actions.open({ kind: "entry", item: entry })}
           >
             {entry.description}
           </button>
+        ) : (
+          <span className="entry-description">{entry.description}</span>
         )}
         <div className="entry-project">
           <span
@@ -206,54 +256,31 @@ export function TimeEntryRow({
           )}
         </div>
       </div>
-      <button
-        className={`status-badge ${entry.status.toLowerCase()}`}
-        title={
-          entry.invoiceLine
-            ? entry.status === "BILLED"
-              ? t("Linked to an issued invoice")
-              : t(
-                  "Remove this time from its draft to change its billing status",
-                )
-            : t("Edit billing status")
-        }
-        disabled={!!entry.invoiceLine}
-        onClick={() => actions.open({ kind: "entry", item: entry })}
-      >
-        {entry.status === "BILLED" && <Check size={12} />}{" "}
-        {t(statusLabels[entry.status])}
-      </button>
-      <div className="entry-times">
-        {report && (
-          <span className="entry-date">
-            {new Date(entry.startedAt).toLocaleDateString(dateLocale, {
-              day: "numeric",
-              month: "short",
-            })}
-          </span>
-        )}
-        <span>
-          {time(entry.startedAt)} <span className="time-dash">–</span>{" "}
-          {entry.endedAt ? time(entry.endedAt) : t("Now")}
-        </span>
-        {entry.endedAt &&
-          localDate(new Date(entry.startedAt)) !==
-            localDate(new Date(entry.endedAt)) && (
-            <span className="entry-date">
-              {t("Ends")}{" "}
-              {new Date(entry.endedAt).toLocaleDateString(dateLocale)}
-            </span>
-          )}
-      </div>
-      <strong className="duration">
-        {formatDuration(
-          entry.durationSeconds ??
-            (now
-              ? Math.max(0, (now - new Date(entry.startedAt).getTime()) / 1000)
-              : 0),
-        )}
-      </strong>
-      <EntryActions entry={entry} running={running} actions={actions} />
+      {tracker ? (
+        <>
+          <button
+            className={statusClass}
+            title={
+              entry.invoiceLine
+                ? entry.status === "BILLED"
+                  ? t("Linked to an issued invoice")
+                  : t("Remove this time from its draft to change its billing status")
+                : t("Edit billing status")
+            }
+            disabled={!!entry.invoiceLine}
+            onClick={() => tracker.actions.open({ kind: "entry", item: entry })}
+          >
+            {status}
+          </button>
+          {timing}
+          <EntryActions entry={entry} tracker={tracker} />
+        </>
+      ) : (
+        <div className="report-entry-details">
+          <span className={statusClass}>{status}</span>
+          <div className="report-entry-timing">{timing}</div>
+        </div>
+      )}
     </div>
   );
 }

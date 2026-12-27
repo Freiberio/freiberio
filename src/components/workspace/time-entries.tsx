@@ -1,13 +1,13 @@
 /**
- * @file The same 50-row page has two presentations. Tracker groups completed
- * entries by local start day. Reports shows a flat list including running work.
+ * @file Tracker groups completed entries by local start day. Reports also
+ * shows running work and receives only the data and controls needed to read it.
  */
 
 import { ChevronLeft, ChevronRight, Clock3, Search } from "lucide-react";
 import { formatDuration, localDate, type Data, type Entry } from "@/lib/types";
 import { useLanguage } from "../language-provider";
 import { EmptyState } from "./empty-state";
-import { TimeEntryRow } from "./time-entry-row";
+import { TimeEntryRow, type TrackerControls } from "./time-entry-row";
 import { TimeSelection } from "./time-selection";
 import type { WorkspaceView } from "./use-workspace-view";
 import type { WorkspaceActions } from "./workspace-dialog";
@@ -15,7 +15,9 @@ import type { WorkspaceActions } from "./workspace-dialog";
 /** Keep this page size aligned with workspaceRead in src/lib/vault/workspace.ts. */
 const pageSize = 50;
 
-function Pagination({ count, view }: { count: number; view: WorkspaceView }) {
+type PageView = Pick<WorkspaceView, "page" | "changePage">;
+
+function Pagination({ count, view }: { count: number; view: PageView }) {
   const { t } = useLanguage();
   const { page, changePage } = view;
   if (count <= pageSize) return null;
@@ -56,12 +58,12 @@ function TrackerDays({
   entries,
   count,
   now,
-  renderEntry,
+  tracker,
 }: {
   entries: Entry[];
   count: number;
   now: number | null;
-  renderEntry: (entry: Entry) => React.ReactNode;
+  tracker: TrackerControls;
 }) {
   const { t, dateLocale } = useLanguage();
   const grouped = entries.reduce<Record<string, Entry[]>>((acc, entry) => {
@@ -91,7 +93,7 @@ function TrackerDays({
   };
 
   return Object.entries(grouped).map(([date, list]) => (
-    <section className="day-group report-table" key={date}>
+    <section className="day-group" key={date}>
       <header>
         <h3>{dateLabel(date)}</h3>
         <span>
@@ -111,20 +113,20 @@ function TrackerDays({
           </strong>
         </span>
       </header>
-      {list.map(renderEntry)}
+      {list.map((entry) => (
+        <TimeEntryRow key={entry.id} entry={entry} now={now} tracker={tracker} />
+      ))}
     </section>
   ));
 }
 
-export function TimeEntries({
-  report,
+export function TrackerEntries({
   data,
   now,
   loading,
   actions,
   view,
 }: {
-  report: boolean;
   data: Data | null;
   now: number | null;
   loading: boolean;
@@ -132,67 +134,49 @@ export function TimeEntries({
   view: WorkspaceView;
 }) {
   const { t } = useLanguage();
-  const entries = (data?.entries || []).filter(
-    (entry) => report || entry.endedAt !== null,
-  );
+  const entries = (data?.entries ?? []).filter((entry) => entry.endedAt !== null);
   const count = data?.count || 0;
-  const selection = (
-    <TimeSelection
-      entries={entries}
-      report={report}
-      loading={loading}
-      actions={actions}
-      view={view}
-    />
-  );
-  const pagination = <Pagination count={count} view={view} />;
-
-  function renderEntry(entry: Entry) {
-    return (
-      <TimeEntryRow
-        key={entry.id}
-        entry={entry}
-        report={report}
-        running={!!data?.running}
-        now={now}
-        selected={view.selected.includes(entry.id)}
-        setSelected={view.setSelected}
+  return (
+    <>
+      <TimeSelection
+        count={count}
+        entries={entries}
+        loading={loading}
         actions={actions}
+        view={view}
       />
-    );
-  }
+      {entries.length ? (
+        <TrackerDays
+          entries={entries}
+          count={count}
+          now={now}
+          tracker={{ actions, view, loading, running: !!data?.running }}
+        />
+      ) : (
+        <EmptyState
+          icon={<Clock3 size={27} />}
+          title={loading ? t("Loading your workspace…") : t("No time entries")}
+          text={t("Use the entry bar above to add time or start a timer.")}
+        />
+      )}
+      <Pagination count={count} view={view} />
+    </>
+  );
+}
 
-  if (!report)
-    return (
-      <>
-        <div className="section-heading">
-          <h2>
-            {t("Your time entries")}{" "}
-            <span className="count-badge">{count}</span>
-          </h2>
-          <span>{loading ? t("Updating…") : t("Most recent first")}</span>
-        </div>
-        {selection}
-        {entries.length ? (
-          <TrackerDays
-            entries={entries}
-            count={count}
-            now={now}
-            renderEntry={renderEntry}
-          />
-        ) : (
-          <EmptyState
-            icon={<Clock3 size={27} />}
-            title={
-              loading ? t("Loading your workspace…") : t("No time entries")
-            }
-            text={t("Use the entry bar above to add time or start a timer.")}
-          />
-        )}
-        {pagination}
-      </>
-    );
-
+export function ReportEntries({
+  data,
+  now,
+  loading,
+  view,
+}: {
+  data: Data;
+  now: number | null;
+  loading: boolean;
+  view: PageView;
+}) {
+  const { t } = useLanguage();
+  const { entries, count } = data;
   return (
     <>
       <div className="section-heading">
@@ -204,9 +188,10 @@ export function TimeEntries({
         </span>
       </div>
       <div className="report-table">
-        {selection}
         {entries.length ? (
-          entries.map(renderEntry)
+          entries.map((entry) => (
+            <TimeEntryRow key={entry.id} entry={entry} now={now} />
+          ))
         ) : loading ? (
           <p role="status">{t("Updating…")}</p>
         ) : (
@@ -217,7 +202,7 @@ export function TimeEntries({
           />
         )}
       </div>
-      {pagination}
+      <Pagination count={count} view={view} />
       <p className="field-note report-note">
         {t(
           "Totals include completed entries only. Dates and times use {zone}. CSV timestamps are UTC.",

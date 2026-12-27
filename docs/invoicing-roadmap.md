@@ -28,7 +28,7 @@ A plain EUR bank credit can settle part of one or more EUR invoices. Converted c
 Available for testing with fictional invoices for completed professional services. Keep the [development warning](../README.md) until the release checks are complete.
 
 1. In Business profile → Billing, check the prefix, year, minimum digits, next number and optional logo. The default is `INV-YYYY-0001`. The workspace uses a single increasing counter across years, even after prefix or padding changes. Choose a starting value above numbers already used in other systems. [BMF guidance, section 14.5 paragraphs 10–11](https://amtliche-handbuecher.bundesfinanzministerium.de/usth/2024/A-Umsatzsteuergesetz/IV-Steuer-und-Vorsteuer/Paragraf-14/ae-14-5.html) permits alphanumeric series and gaps. Uniqueness matters. Other workspaces, previous billing tools and lost records cannot be checked automatically.
-2. Select completed Billable entries for one client and currency in Tracker or Reports and choose Create invoice. The unsaved draft opens with individual lines. Alternatively use the existing time picker for grouped lines. Saving reserves the time. Releasing it from a draft keeps it Billable.
+2. In Tracker, select unlinked, completed Billable entries for one client and currency and choose Create invoice. The unsaved draft opens with individual lines. Alternatively use the existing time picker for grouped lines. Saving reserves the time. Releasing it from a draft keeps it Billable.
 3. Save, then choose Review & issue. Review the full names and addresses, tax details, scope of service, quantities, rates, VAT, payment details, service dates and agreed reductions. The issue date is today in Berlin. Review the proposed service range from linked time and enter it for manual services. A single service period applies to the whole invoice. The due date starts from the business payment terms. Review fields last until you leave the review or issue the invoice. The Invoice language dropdown selects English or Deutsch independently of the interface.
 4. Preview the marked draft. Confirming issue checks the current draft version, reviewed details and counter. One revision-checked encrypted write records the issued snapshot and advances the number, marking the linked entries Billed. Issued invoices cannot be edited or deleted. If a response is lost, reload before retrying. No email is sent.
 5. Download and retain the original issued PDF privately. The browser regenerates PDFs from the saved invoice, including localized labels, VAT notices, party details, logo and payment reference. The PDF itself is unencrypted and independent of the encrypted backup. Keep the actual file sent to the client. A later renderer may change layout or file metadata. Unsupported characters block preview and issuing. The embedded DejaVu Sans fonts and licence are in `public/fonts`.
@@ -45,10 +45,34 @@ Full PDF export is required before the first deployment. The implementation is a
 
 ## Next invoicing work
 
+- [ ] Resume the [delivery backlog](development-backlog.md#reports-and-invoice-delivery) at F2 with [manual delivery recording](#recording-invoice-delivery).
 - [ ] Independently verify the effect of each [correction and refund case](accounting.md#what-changes-after-a-correction) on each VAT period. Provide a way to resolve the outstanding tax review independently of bank matching.
 - [ ] Determine required structured e-invoice formats and test receipt, validation, retention and issue for the supported scenarios. Check what happens when PDF alone is unsuitable.
 - [ ] Verify brought-forward balances, manual receipts, foreign purchases and mixed, partial or grouped foreign settlements before extending support.
 - [ ] Include invoice-to-payment reconciliation, changed rates, adjustments and cross-year cases in the [full-year scenarios](tax-year-testing.md#profiles-to-cover).
+
+### Recording invoice delivery
+
+**F2 proposal.** Keep delivery separate from document and payment status. [Issue](#issuing-and-pdf-export) already assigns a number and bills linked time. A PDF download gives no evidence of delivery. For example, an invoice issued on Monday and emailed externally on Tuesday could show **Issued** and **Sent manually · Tuesday**. If it becomes **Past due**, keep the send history visible.
+
+1. Agree on labels and which documents can be marked as sent. Older invoices may have been emailed outside Freiberio. Prefer **No send recorded** when the history is empty. Decide whether the recipient is required, how to correct mistakes and how to identify a corrected or cancelled document.
+2. Start with **Mark as sent** in [Invoices](../src/components/invoices.tsx). Record only a manual event in the unlocked workspace. Follow [InvoiceEdit and writeLocal](../src/lib/vault/local.ts) into [invoicesWrite and invoicesRead](../src/lib/vault/invoices.ts). Preserve the issued snapshot and validate delivery records on [backup and restore](../src/lib/workspace-backup.ts).
+3. Extend the [issue](../tests/unit/invoice-issue.test.ts), [restore](../tests/unit/workspace-backup.test.ts) and [bilingual browser](../tests/browser/invoice-browser.ts) scenarios. Reject drafts, check stale saves and retries, and restore an older backup. Verify that recording a send survives reload and leaves numbering, linked time, payments and due dates unchanged. No email should leave the browser in F2.
+
+Before automated sending, decide when to preserve the original [rendered PDF](../src/lib/invoice-pdf.ts) (F3) and how recipients can access one document within the [encryption boundary](encryption.md#what-the-server-can-see) (F4). The existing [account email setup](smtp.md) handles authentication.
+
+### Email delivery events
+
+**F5–F7 proposal.** Match each attempt to its [SES message ID](https://docs.aws.amazon.com/ses/latest/dg/event-publishing-retrieving-sns-contents.html). A delayed bounce from an earlier attempt must leave a successful resend intact. Test duplicate and out-of-order notifications with fictional recipients.
+
+| [SES event](https://docs.aws.amazon.com/ses/latest/dg/monitor-sending-activity.html) | Proposed display | What it establishes |
+| --- | --- | --- |
+| `Send` | Sent | SES accepted the request. |
+| `DeliveryDelay` | Delayed | A temporary problem interrupted delivery. |
+| `Delivery` | Delivered | The recipient’s mail server accepted the message. Inbox placement remains unknown. |
+| `Bounce` | Bounced | The server rejected the message permanently or retries ended. |
+
+Keep open tracking off by default. [SES tracks an image request](https://docs.aws.amazon.com/ses/latest/dg/configure-custom-open-click-domains.html). [Mail clients can fetch images in the background](https://support.apple.com/en-euro/guide/mail/mlhlp1205/mac) or block them. Consider an explicit acknowledgement if the sender needs confirmation from the recipient.
 
 ## References
 

@@ -174,8 +174,7 @@ async function main() {
       await page.getByText(t("Changes saved"), { exact: true }).waitFor();
       await checkRestoredDraft(page, locale, () => decryptWorkspace(key, stored));
 
-      // Exercise both ways to stage time. Reports is a tab under Time.
-      await goToSection(page, locale === "en" ? "/tracker" : "/reports");
+      await goToSection(page, "/tracker");
       await page
         .getByLabel(
           t("Select {description}", { description: "Saved description" }),
@@ -272,6 +271,15 @@ async function main() {
       await page.getByText(doc.number, { exact: true }).waitFor();
       await page.getByLabel(t("Invoice status")).selectOption("draft");
       await page.getByText(t("No matching invoices")).waitFor();
+
+      // Reports can still take the reader back to the issued document.
+      await goToSection(page, "/reports");
+      const billed = page.locator(".entry-row").filter({ hasText: "Saved description" });
+      await billed.getByText(t("Billed"), { exact: true }).waitFor();
+      assert.equal(await billed.locator("button, input").count(), 0);
+      await billed.getByRole("link", { name: t("Issued"), exact: true }).click();
+      await page.waitForURL("**/invoices/" + saved.invoices[0].id);
+      await page.getByText(doc.number, { exact: false }).first().waitFor();
       await context.close();
       console.log("Invoice flow passed", locale);
     }

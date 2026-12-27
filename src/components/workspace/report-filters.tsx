@@ -1,10 +1,10 @@
 /**
- * @file Report controls and CSV download. The parent owns pagination
- * and clears the time selection on every filter change.
+ * @file Read-only report filters and CSV download. The parent returns
+ * to page one when the filters change.
  */
 
 import type { SetStateAction } from "react";
-import { Download, Search, SlidersHorizontal } from "lucide-react";
+import { Download, RotateCcw, Search, SlidersHorizontal } from "lucide-react";
 import {
   type Client,
   type Project,
@@ -207,9 +207,11 @@ export function ReportFilters({
             />
           </label>
           <button
-            className="text-button clear-filters"
+            type="button"
+            className="button secondary clear-filters"
             onClick={() => onChange(emptyFilters)}
           >
+            <RotateCcw size={16} aria-hidden="true" />
             {t("Clear filters")}
           </button>
         </div>

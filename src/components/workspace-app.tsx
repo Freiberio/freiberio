@@ -21,7 +21,7 @@ import { TimeEntryBar } from "./time-entry-bar";
 import { WorkspaceBackups } from "./workspace-backups";
 import { AddDirectoryItem, Directory } from "./workspace/directory";
 import { ReportExport, ReportFilters } from "./workspace/report-filters";
-import { TimeEntries } from "./workspace/time-entries";
+import { ReportEntries, TrackerEntries } from "./workspace/time-entries";
 import {
   ReportSummary,
   TrackerOnboarding,
@@ -171,8 +171,7 @@ export function WorkspaceApp({
                 open={dialogs.open}
               />
             )}
-            <TimeEntries
-              report={false}
+            <TrackerEntries
               data={data}
               now={now}
               loading={loading}
@@ -192,12 +191,10 @@ export function WorkspaceApp({
               projects={data.projects}
             />
             <ReportSummary data={data} />
-            <TimeEntries
-              report
+            <ReportEntries
               data={data}
               now={now}
               loading={loading}
-              actions={actions}
               view={view}
             />
           </>

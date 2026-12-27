@@ -72,10 +72,6 @@ export type Data = ReviewCounts & {
     _count: number;
   }[];
   draftSeconds: number;
-  projectTotals: {
-    projectId: string;
-    _sum: { durationSeconds: number | null };
-  }[];
   todaySeconds: number;
   weekSeconds: number;
 };

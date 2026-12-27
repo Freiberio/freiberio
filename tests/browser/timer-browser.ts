@@ -97,7 +97,16 @@ async function main() {
         );
         continue;
       }
+      async function checkBarAlignment() {
+        const aligned = await page.locator(".entry-bar").evaluate(bar => {
+          const submit = bar.querySelector(".entry-bar-submit")!.getBoundingClientRect();
+          const modes = bar.querySelector(".entry-bar-modes")!.getBoundingClientRect();
+          return submit.top === modes.top && submit.bottom === modes.bottom;
+        });
+        assert.ok(aligned, "The action and mode switches should share both edges");
+      }
       await page.getByRole("button", { name: "Timer mode", exact: true }).click();
+      await checkBarAlignment();
       await page.getByLabel("Work description", { exact: true }).fill("Fictional backdated timer");
       await page.getByLabel("Project for time entry", { exact: true }).click();
       await page.getByRole("option", { name: "Example work · Home", exact: true }).click();
@@ -130,12 +139,21 @@ async function main() {
       await edit(3600_000);
       await page.getByRole("button", { name: labels.start, exact: true }).click();
       await page.getByRole("button", { name: labels.stop, exact: true }).waitFor();
+      await checkBarAlignment();
       let entry = (await decryptWorkspace(key, stored)).entries.find(e => !e.endedAt)!;
       assert.ok(Date.now() - Date.parse(entry.startedAt) >= 3600_000);
       await edit(7200_000);
       entry = (await decryptWorkspace(key, stored)).entries.find(e => !e.endedAt)!;
       assert.ok(Date.now() - Date.parse(entry.startedAt) >= 7200_000);
       assert.equal(entry.description, "Fictional backdated timer");
+      const runningRevision = stored.revision;
+      await goToSection(page, "/reports");
+      const running = page.locator(".entry-row.is-running");
+      await running.getByText(entry.description, { exact: true }).waitFor();
+      assert.equal(await running.locator("button, input").count(), 0);
+      assert.ok((await running.locator(".entry-times").innerText()).includes(t("Now")));
+      assert.equal(stored.revision, runningRevision);
+      await goToSection(page, "/tracker");
       await page.getByRole("button", { name: labels.stop, exact: true }).click();
       await page.getByRole("button", { name: labels.start, exact: true }).waitFor();
       const ended = (await decryptWorkspace(key, stored)).entries.find(e => e.id === entry.id)!;
@@ -177,6 +195,7 @@ async function main() {
       assert.equal(edited.status, "NON_BILLABLE");
       assert.ok(Date.parse(edited.endedAt!) > Date.now());
       await page.getByRole("button", { name: t("Manual entry mode"), exact: true }).click();
+      await checkBarAlignment();
       await page.getByRole("button", { name: t("Choose entry dates"), exact: true }).click();
       await page.getByLabel(t("End date"), { exact: true }).fill(futureEnd.slice(0, 10));
       await page.getByRole("button", { name: t("Done"), exact: true }).click();
@@ -185,17 +204,26 @@ async function main() {
       await page.getByRole("button", { name: t("Timer mode"), exact: true }).click();
       const navigate = (path: string) => goToSection(page, path);
       await navigate("/reports");
+      const description = page.getByText(entry.description, { exact: true });
       const billedElsewhere = page.getByText("Saved description", { exact: true });
       await billedElsewhere.waitFor();
+      const overnight = page.locator(".entry-row").filter({ hasText: "Revised timer" });
+      const dates = overnight.locator(".entry-date");
+      assert.equal(await dates.count(), 2);
+      const startDate = (await dates.first().boundingBox())!;
+      const endDate = (await dates.last().boundingBox())!;
+      assert.ok(endDate.y < startDate.y + startDate.height && endDate.x > startDate.x);
+      assert.ok(await overnight.evaluate(row => row.scrollWidth <= row.clientWidth));
       assert.equal(await page.getByRole("combobox", { name: t("Billable"), exact: true }).count(), 0);
       await page.locator(".report-extra summary").click();
       await page.getByLabel(t("Billing status"), { exact: true }).press("ArrowDown");
       await page.getByRole("option", { name: t("Non-billable"), exact: true }).click();
       await billedElsewhere.waitFor({ state: "hidden" });
-      await tracked.waitFor();
+      await description.waitFor();
+      assert.equal(await tracked.count(), 0);
       await page.getByRole("button", { name: t("Clear filters"), exact: true }).click();
       await billedElsewhere.waitFor();
-      await tracked.waitFor();
+      await description.waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
       await navigate("/business-profile");
       await checkProfileTabs(
