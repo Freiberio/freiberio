@@ -50,7 +50,7 @@ Keep account access separate from mandatory [workspace initialization](encryptio
 
 ## Routing
 
-[The root page](../src/app/page.tsx) handles `/`. The other workspace pages use the `(workspace)` route group.
+[The root page](../src/app/page.tsx) handles `/`. The [account page](../src/app/account/page.tsx) checks the session itself so recovery works before unlock. Other workspace pages use the `(workspace)` route group.
 
 | URL                 | View                                        |
 | ------------------- | ------------------------------------------- |
@@ -63,6 +63,7 @@ Keep account access separate from mandatory [workspace initialization](encryptio
 | `/business-profile/billing` | Billing defaults                    |
 | `/business-profile/tax` | Tax details and VAT frequency           |
 | `/business-profile/payment` | Payment details                     |
+| `/account`          | Account access in Settings or standalone while locked |
 | `/bank`             | CSV import, classification and payment matching |
 | `/taxes`            | Income and VAT estimates and detailed form lines |
 | `/taxes/review`     | Pending review across all years, for a selected year, or for a linked transaction |
@@ -72,7 +73,7 @@ Keep account access separate from mandatory [workspace initialization](encryptio
 | `/invoices/new`     | Unsaved draft editor                        |
 | `/invoices/[id]`    | A draft or read-only issued invoice                    |
 
-`src/lib/routes.ts` is the shared path map. `src/components/workspace-page.tsx` checks the session on every server-rendered page. Every workspace page renders the encryption gate before business views. Invoice existence is checked in the unlocked browser because the server has no plaintext invoice index; known invoice routes return the gate, then a local not-found error for absent IDs. Vault API handlers independently enforce authorization and workspace binding. `WorkspaceApp` is keyed by the canonical path so state cannot bleed between drafts.
+`src/lib/routes.ts` is the shared path map. `src/components/workspace-page.tsx` checks the session for Home and the `(workspace)` routes. Every workspace page renders the encryption gate before business views. Invoice existence is checked in the unlocked browser because the server has no plaintext invoice index; known invoice routes return the gate, then a local not-found error for absent IDs. Vault API handlers independently enforce authorization and workspace binding. `WorkspaceApp` is keyed by the canonical path so state cannot bleed between drafts.
 
 Unauthenticated direct links return through `/signin?next=...`. `safeReturnPath` accepts only supported workspace paths and `/account`; never replace it with unrestricted redirects. `/` renders the authenticated home overview and sends other visitors to `/signin?next=%2F`. Sign-in defaults to `/`; explicit supported deep links still take precedence. Password and passkey sign-in retain the requested workspace destination; email-link sign-in goes through `/account` with a validated return path. Old recognized section hashes are translated with `router.replace`; new links never generate hashes. Creating a draft does not persist anything until Save; saving a new draft replaces `/invoices/new` with its ID URL.
 

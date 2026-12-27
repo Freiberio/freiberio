@@ -26,7 +26,7 @@ Read [src/app/page.tsx](../src/app/page.tsx), `src/app/(workspace)/bank/page.tsx
 
 ### 2. Establish the owner · 25 min
 
-Read [schema.prisma](../prisma/schema.prisma) from `User` to `Workspace`, [getWorkspace](../src/lib/workspace.ts) and the hooks in [auth.ts](../src/lib/auth.ts). Follow `confirmedRegistration` in [registration.ts](../src/lib/registration.ts) and `canSendSignInEmail` in [auth-policy.ts](../src/lib/auth-policy.ts) through link request and redemption. Inspect `setAccountPassword` in [account-password.ts](../src/lib/account-password.ts) for the row lock and session revocation. Skim [AccountAccess](../src/components/account-access.tsx).
+Read [schema.prisma](../prisma/schema.prisma) from `User` to `Workspace`, [getWorkspace](../src/lib/workspace.ts) and the hooks in [auth.ts](../src/lib/auth.ts). Follow `confirmedRegistration` in [registration.ts](../src/lib/registration.ts) and `canSendSignInEmail` in [auth-policy.ts](../src/lib/auth-policy.ts) through link request and redemption. Inspect `setAccountPassword` in [account-password.ts](../src/lib/account-password.ts) for the row lock and session revocation. Follow [AccountPage](../src/app/account/page.tsx) to see how [AccountAccess](../src/components/account-access.tsx) opens in Settings or on its own while locked. Compare the [Settings browser checks](../tests/browser/settings-history-browser.ts).
 
 Read [registration tests](../tests/unit/registration.test.ts) for blocked paths and [passkey tests](../tests/browser/passkeys-browser.ts) for account recovery. Use the [account guide](authentication.md) for the sole-owner procedure. Skip running operational reset commands.
 

@@ -15,6 +15,7 @@ export const workspacePaths = {
   projects: "/projects",
   clients: "/clients",
   business: "/business-profile",
+  account: "/account",
   backups: "/backups",
 } as const;
 export const taxReviewPath = "/taxes/review";
@@ -69,7 +70,7 @@ export function safeReturnPath(value: unknown): string {
       url.searchParams.get("period"), url.searchParams.get("scope") === "all");
     if (canonical === value) return value;
   }
-  if (value === "/account" || isProfilePath(value)) return value;
+  if (isProfilePath(value)) return value;
   if ((Object.values(workspacePaths) as string[]).includes(value)) return value;
   if (/^\/invoices\/[A-Za-z0-9_-]{1,100}$/.test(value)) return value;
   return workspacePaths.home;

@@ -167,6 +167,8 @@ Seek approval before a migration. Start with the single read only if a result mi
 
 ## Workspace screens
 
+**27 December 2026.** [AccountPage](../src/app/account/page.tsx) keeps `/account` available for recovery and first sign-in. [EncryptionGate](../src/components/encryption-gate.tsx) shows the standalone account form while locked. With the same owner unlocked, the form appears between Business profile and Backups in Settings. Reusing the route preserves links and avoids making account management depend on a workspace key.
+
 **26 December 2026.** [WorkspaceApp](../src/components/workspace-app.tsx) calls `renderScreen` for the current route. Keep one shared workspace read per view so the header, navigation and active list see the same result. Independent reads in each list would introduce competing loading states. [HomeDashboard](../src/components/home-dashboard.tsx) still reads its own aggregates every minute. The header refresh button updates both views on Home.
 
 - [Navigation](../src/components/workspace/workspace-navigation.tsx) groups routes and links the workspace-wide counts to Bank and tax review. Reselecting a count asks the active screen to clear its filters. [WorkspaceLink](../src/components/navigation.tsx) checks unsaved edits. The [header](../src/components/workspace/workspace-header.tsx) keeps manual lock available during a save.
@@ -243,7 +245,7 @@ Paths in this table are relative to [src/components](../src/components/), [src/l
 
 | Task and entry | Implementation and dependency to inspect | Tests to start with |
 | --- | --- | --- |
-| Account access · `sign-in.tsx`, `account-access.tsx` | `auth.ts` uses `registration.ts`, `auth-policy.ts` and `account-password.ts` to separate registration, recovery and password setup. | `registration.test.ts`, `auth-policy.test.ts`, [passkeys](../tests/browser/passkeys-browser.ts) |
+| Account access · `sign-in.tsx`, [AccountPage](../src/app/account/page.tsx), `account-access.tsx` | `auth.ts` uses `registration.ts`, `auth-policy.ts` and `account-password.ts` to separate registration, recovery and password setup. | `registration.test.ts`, `auth-policy.test.ts`, [Settings tabs](../tests/browser/settings-history-browser.ts), [passkeys](../tests/browser/passkeys-browser.ts) |
 | Unlock, save, restore · `encryption-gate.tsx`, `workspace-backups.tsx` | `vault/setup.ts`, `vault/client.ts`, `vault/crypto.ts`, `vault/receipts.ts` and `workspace-backup.ts` bind keys, revisions and files. | `vault-setup.test.ts`, `vault-client.test.ts`, `vault-crypto.test.ts`, `receipts.test.ts`, `workspace-backup.test.ts` |
 | [Workspace screens](#workspace-screens) · `workspace-app.tsx`, `workspace/workspace-dialog.tsx` | `routes.ts` maps sections to paths. `vault/local.ts` dispatches view queries and commands inside the unlocked tab. | `navigation.test.ts`, `vault-client.test.ts`, [two-tab checks](../tests/browser/workspace-browser.ts) |
 | Time and reporting · `time-entry-bar.tsx`, `workspace/time-entries.tsx`, `workspace/time-summary.tsx` | The editor uses `manual-time.ts` for local dates. `workspace-time.ts` prepares report queries and checks invoice selections. `vault/workspace.ts` checks writes with `validation.ts` and groups report data. | `manual-time.test.ts`, `workspace-time.test.ts`, `vault-data.test.ts` |

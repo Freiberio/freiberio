@@ -3386,11 +3386,14 @@ label,
   border-radius: 2px;
   box-shadow: 0 0 0 1px rgb(0 0 0 / 14%);
 }
+.workspace-backups,
+.main-content > .account-access {
+  max-width: 860px;
+}
 .workspace-backups {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 24px;
-  max-width: 860px;
 }
 .workspace-backups .profile-card {
   display: grid;
@@ -3574,7 +3577,8 @@ html {
   overflow-wrap: anywhere;
   min-height: 90px;
 }
-.encryption-gate .button {
+.encryption-gate .button,
+.account-access .button {
   white-space: normal;
   max-width: 100%;
 }

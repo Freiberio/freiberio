@@ -53,7 +53,7 @@ const primaryGroups: NavGroup[] = [
 const settings: NavGroup = {
   label: "Settings",
   Icon: Settings,
-  pages: ["business", "backups"],
+  pages: ["business", "account", "backups"],
 };
 
 export const sectionTitles = {
@@ -67,6 +67,7 @@ export const sectionTitles = {
   projects: "Projects",
   clients: "Clients",
   business: "Business profile",
+  account: "Account access",
   backups: "Backups",
 } as const satisfies Record<WorkspaceSection, Message>;
 
@@ -193,9 +194,6 @@ export function WorkspaceSidebar({
         <nav>{primaryGroups.map(sidebarLink)}</nav>
         <div className="sidebar-bottom">
           {sidebarLink(settings)}
-          <WorkspaceLink className="nav-item" href="/account">
-            {t("Account access")}
-          </WorkspaceLink>
           <button
             className="nav-item"
             type="button"

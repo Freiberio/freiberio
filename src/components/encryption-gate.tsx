@@ -51,15 +51,18 @@ import {
 } from "@/lib/vault/setup";
 
 /**
- * Mount the workspace only for the unlocked owner. Clear navigation blockers when
- * locking so an unsaved form cannot keep sensitive content on screen.
+ * Mount the workspace only for the unlocked owner. Account setup and recovery
+ * can show account controls while locked. Clear navigation blockers when locking
+ * so an unsaved form cannot keep sensitive content on screen.
  */
 export function EncryptionGate({
   owner,
   children,
+  lockedAccount,
 }: {
   owner: string;
   children: ReactNode;
+  lockedAccount?: ReactNode;
 }) {
   const navigation = useNavigationGuard();
   const unlocked = useSyncExternalStore(
@@ -105,7 +108,7 @@ export function EncryptionGate({
     };
   }, [unlocked, navigation]);
   if (unlocked) return <>{children}</>;
-  return <LockedWorkspace key={owner} owner={owner} />;
+  return lockedAccount ?? <LockedWorkspace key={owner} owner={owner} />;
 }
 
 const loading = { status: "loading" } as const;

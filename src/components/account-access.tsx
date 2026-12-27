@@ -1,6 +1,6 @@
 /**
- * @file Manage verified email, account passwords and passkeys from the signed-in
- * account page. These controls do not unlock encrypted records. See
+ * @file Manage verified email, account passwords and passkeys in Settings or on
+ * the standalone account page. These controls do not unlock encrypted records. See
  * docs/authentication.md.
  */
 
@@ -21,7 +21,16 @@ import { validAccountPassword } from "@/lib/password-policy";
  * Show available actions from the session's credential metadata. The server still
  * checks mailbox verification and session freshness on sensitive operations.
  */
-export function AccountAccess({ email, verified, emailAvailable, hasPassword, passkeys, returnTo, linkError }: {
+export function AccountAccess({
+  email,
+  verified,
+  emailAvailable,
+  hasPassword,
+  passkeys,
+  returnTo,
+  linkError,
+  inSettings = false,
+}: {
   email: string;
   verified: boolean;
   emailAvailable: boolean;
@@ -29,18 +38,21 @@ export function AccountAccess({ email, verified, emailAvailable, hasPassword, pa
   passkeys: { id: string; name: string | null; createdAt: string }[];
   returnTo: string;
   linkError: boolean;
+  inSettings?: boolean;
 }) {
   const { t, errorText, dateLocale } = useLanguage();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(linkError ? "This sign-in link is invalid or expired. Request a new one." : "");
   const [notice, setNotice] = useState("");
+
   async function run(work: () => Promise<void>) {
     setBusy(true); setError(""); setNotice("");
     try { await work(); router.refresh(); }
     catch (e) { setError(e instanceof Error ? e.message : "Something went wrong. Please try again."); }
     finally { setBusy(false); }
   }
+
   async function addPasskey() {
     await run(async () => {
       if (!window.isSecureContext || !window.PublicKeyCredential)
@@ -51,10 +63,10 @@ export function AccountAccess({ email, verified, emailAvailable, hasPassword, pa
       setNotice("Passkey added.");
     });
   }
-  return <main className="encryption-gate account-access">
-    <header><strong>Freiberio</strong><LanguageSwitcher /><ThemeToggle /></header>
-    <section className="profile-card">
-      <h1>{t("Account access")}</h1>
+
+  const card = (
+    <section className="profile-card" aria-label={t("Account access")}>
+      {!inSettings && <h1>{t("Account access")}</h1>}
       <p>{email}</p>
       <p>{t("Your account password or passkey signs you in. Your data unlock passphrase or recovery-key file unlocks your business data separately.")}</p>
       {!verified && <>
@@ -110,9 +122,19 @@ export function AccountAccess({ email, verified, emailAvailable, hasPassword, pa
       <button className="button secondary" disabled={busy} onClick={() => void addPasskey()}>{t(busy ? "Working…" : "Add passkey")}</button>
       {error && <p role="alert" className="error-message">{errorText(error)}</p>}
       {notice && <p role="status">{errorText(notice)}</p>}
-      <div className="encryption-actions">
-        <WorkspaceLink className="button primary" href={returnTo}>{t("Go to your workspace")}</WorkspaceLink>
-      </div>
+      {!inSettings && (
+        <div className="encryption-actions">
+          <WorkspaceLink className="button primary" href={returnTo}>{t("Go to your workspace")}</WorkspaceLink>
+        </div>
+      )}
     </section>
-  </main>;
+  );
+
+  if (inSettings) return <div className="account-access">{card}</div>;
+  return (
+    <main className="encryption-gate account-access">
+      <header><strong>Freiberio</strong><LanguageSwitcher /><ThemeToggle /></header>
+      {card}
+    </main>
+  );
 }
