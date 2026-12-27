@@ -439,10 +439,28 @@ test("instalments assign the rounding cent to its bank row and reopen after reve
   const reversed = save(
     paid,
     { action: "reverse", bankId: first.id },
-    { changes: saleRecords, history: [["reverse", first.id]], undo: true },
+    {
+      changes: saleRecords,
+      history: [["reverse", first.id], ["reopen", later.id]],
+      undo: true,
+    },
   );
+  const [reversal, review] = reversed.ledger!.history.slice(-2);
+  assert.deepEqual(JSON.parse(reversal.before).conversion, sale);
+  assert.deepEqual(JSON.parse(review.before), later);
   assert.deepEqual(reversed.ledger!.conversions, [{ ...later, confirmed: false, rule: null }]);
   assert.deepEqual(fields(reversed), []);
+
+  // The surviving payment becomes the first instalment. Reviewing it
+  // again assigns it the first share's €1.60 of VAT instead of €1.59.
+  const reviewed = save(
+    reversed,
+    { action: "reviewSale", id: later.id, confirmed: true, vatDate, valuations: [] },
+    { changes: ["conversions"], history: [["reviewSale", later.id]], undo: true },
+  );
+  const collected = fields(reviewed).find((field) => field.form === "EÜR" && field.field === 140);
+  assert.deepEqual(collected?.contributions.map((c) => [c.id, c.amount]), [[second.id, 160]]);
+  assert.deepEqual(JSON.parse(reviewed.ledger!.history.at(-2)!.before), later);
 });
 
 test("a GBP receipt and its fee reverse together without spending the EUR credit twice", () => {

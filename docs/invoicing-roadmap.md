@@ -45,7 +45,7 @@ Full PDF export is required before the first deployment. The implementation is a
 
 ## Next invoicing work
 
-- [ ] Verify the existing correction and replacement workflows, including a paid cancellation, a later refund and the effect on each VAT period. Add a way to resolve the outstanding tax review.
+- [ ] Independently verify the effect of each [correction and refund case](accounting.md#what-changes-after-a-correction) on each VAT period. Link refunds to customer credits and provide a way to resolve the outstanding tax review.
 - [ ] Determine required structured e-invoice formats and test receipt, validation, retention and issue for the supported scenarios. Check what happens when PDF alone is unsuitable.
 - [ ] Verify brought-forward balances, manual receipts, foreign purchases and mixed, partial or grouped foreign settlements before extending support.
 - [ ] Include invoice-to-payment reconciliation, changed rates, adjustments and cross-year cases in the [full-year scenarios](tax-year-testing.md#profiles-to-cover).

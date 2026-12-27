@@ -2081,6 +2081,7 @@
   "Corrected street address": "Berichtigte Straßenanschrift",
   "No amounts or payment links change.": "Beträge und Zahlungsverknüpfungen bleiben unverändert.",
   "Review for refund or reassignment": "Erstattung oder Neuzuordnung prüfen",
+  "Previous refunds are not deducted from this amount. Check your bank records before issuing a refund.": "Frühere Erstattungen werden von diesem Betrag nicht abgezogen. Prüfe vor einer Rückzahlung deine Kontoauszüge.",
   "Review both bills": "Beide Rechnungen prüfen",
   "Link both bills": "Beide Rechnungen verknüpfen",
   "Several pairs match. Check both references before saving.": "Mehrere Paare passen. Prüfe vor dem Speichern beide Belegnummern.",

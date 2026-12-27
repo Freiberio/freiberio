@@ -126,6 +126,12 @@ The diagram shows an ordinary edit. [workspaceRequest](../src/lib/vault/client.t
 
 The gate subscribes with `useSyncExternalStore`. The unlocked session normally survives internal navigation. Reload locks the tab.
 
+### Instalment review history
+
+**27 December 2026.** A payment's share of the issued VAT depends on the amount already allocated to its invoice. [Reversing a payment](../src/lib/vault/bank-sales.ts) used to clear later reviews without saving them. Reversals now use the same [reopenChangedInstalments](../src/lib/vault/bank-payments.ts) check as insertions and date edits. For each surviving payment, the check compares how much had already been paid on that invoice before and after the edit. Sorting again on reversal could move existing shares, so deletion preserves the saved order.
+
+For a reversal, [archive](../src/lib/vault/bank-ledger.ts) records the removed settlement under the bank row ID. Each affected confirmation gets a separate `reopen` entry under its conversion ID with the previous decision, all in one ledger revision. Pending shares and other invoices keep their state. Undo restores the prior records and appends its own entry. The existing history format needs no migration. Earlier missing decisions cannot be recovered from these entries.
+
 ### Local dispatch decision
 
 **26 December 2026 · P7 recommendation** — Keep the [typed entry points](../src/lib/vault/local.ts) and the existing dispatcher for now. At `15741e3`, ten component modules contained fourteen call sites across `readLocal`, `writeLocal` and `saveBankCommand`. Only `local.ts` called `workspaceRequest` in application code. Removing the path strings would save little work for a reader. The harder part is finding the result shape. Ordinary callers parse untyped JSON from a `Response`. Even the typed bank result relies on the producer returning the declared shape.

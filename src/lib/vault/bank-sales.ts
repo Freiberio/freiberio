@@ -23,6 +23,7 @@ import {
   detachPayments,
   reconcileInstalments,
   recordFee,
+  reopenChangedInstalments,
 } from "./bank-payments";
 import { invalid } from "./workspace";
 
@@ -240,36 +241,6 @@ export function recordInvoiceReceipt(
 }
 
 /**
- * Clear the rule and confirmation for subsequent allocations to this invoice in
- * stored order. Call before removing the allocation that anchors the search.
- */
-function reopenLaterInstalments(ledger: Ledger, paymentId: string) {
-  // Detaching first would lose the payment's position. Only later shares
-  // of this invoice can inherit a different rounding cent after reversal.
-  const { allocations } = ledger;
-  const position = allocations.findIndex(
-    (entry) => entry.paymentId === paymentId,
-  );
-  const laterPayments = new Set(
-    allocations
-      .slice(position + 1)
-      .filter(
-        (entry) =>
-          entry.kind === "invoice" &&
-          entry.target === allocations[position].target,
-      )
-      .map((entry) => entry.paymentId),
-  );
-  // Reversal writes one history entry. Unlike reordering on an edit,
-  // it has no separate "reopen" entries for these later payments.
-  for (const sale of ledger.conversions) {
-    if (!laterPayments.has(sale.paymentId)) continue;
-    sale.confirmed = false;
-    sale.rule = null;
-  }
-}
-
-/**
  * Release one sale's match and linked transfer classifications. Remove the payment
  * and any derived fee expense. A grouped credit needs an explicit payment ID.
  * Uploaded originals and statement rows survive.
@@ -311,9 +282,9 @@ export function reverseInvoicePayment(
     fee,
   });
 
-  // Release the dependent fee and transfer links together. Keep the
-  // statement rows and any original documents for later reconciliation.
-  reopenLaterInstalments(ledger, paymentId);
+  // Capture the original allocation order before detaching the payment.
+  // Removing a share preserves the order of the survivors, including ties.
+  const prior = invoiceBalances(ledger);
   detachPayments(
     ledger,
     new Set([paymentId, ...(fee?.payments.map((payment) => payment.id) ?? [])]),
@@ -322,5 +293,6 @@ export function reverseInvoicePayment(
   ledger.conversions = ledger.conversions.filter(
     (sale) => sale.id !== conversion.id,
   );
+  reopenChangedInstalments(ledger, prior);
   return { ok: true, notice: "Invoice payment reversed." };
 }

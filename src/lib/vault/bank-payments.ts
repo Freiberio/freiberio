@@ -107,11 +107,22 @@ export function reconcileInstalments(
   const ordered = orderInstalments(ledger, invoiceIds);
   if (ordered === ledger) return;
   const prior = invoiceBalances(ledger);
-  const next = invoiceBalances(ordered);
   ledger.allocations = ordered.allocations;
+  reopenChangedInstalments(ledger, prior, reviewingPaymentId);
+}
 
-  // A changed cumulative starting amount can move rounding cents. Reopen
-  // only affected confirmations, excluding the payment under explicit review.
+/**
+ * An insertion, date edit or reversal can move a rounding cent to another
+ * payment. Compare the cumulative amount on each invoice before and after the
+ * change. Save the original decision under the command's revision before
+ * clearing it. The payment being edited has its own review history.
+ */
+export function reopenChangedInstalments(
+  ledger: Ledger,
+  prior: ReturnType<typeof invoiceBalances>,
+  reviewingPaymentId?: string,
+) {
+  const next = invoiceBalances(ledger);
   for (const sale of ledger.conversions) {
     if (
       !sale.confirmed ||

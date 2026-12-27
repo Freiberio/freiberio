@@ -1,6 +1,7 @@
 /**
  * @file Correction, cancellation and replacement controls for a frozen invoice.
  * src/lib/invoice-adjustment.ts builds a linked document from the adjustment history.
+ * Credits reflect linked receipts. The ledger cannot apply a refund to them yet.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -181,9 +182,14 @@ export function InvoiceAdjustments({
         </details>
       )}
       {!!invoice.credit && (
-        <p>
-          {t("Review for refund or reassignment")} · {amount(invoice.credit)}
-        </p>
+        <div>
+          <p>
+            {t("Review for refund or reassignment")} · {amount(invoice.credit)}
+          </p>
+          <small className="posting-warning">
+            {t("Previous refunds are not deducted from this amount. Check your bank records before issuing a refund.")}
+          </small>
+        </div>
       )}
       {history.map((a) => (
         <a key={a.id} href={"#adjust-" + a.id}>

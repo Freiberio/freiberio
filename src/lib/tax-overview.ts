@@ -89,6 +89,10 @@ export function taxOverview(data: Finance, period: string, year: number = report
   for (const row of data.rows) years.add(Number(row.date.slice(0, 4)));
   for (const invoice of data.invoices)
     years.add(Number(invoice.date.slice(0, 4)));
+  // A correction can be the only document in a later year. Make that
+  // year selectable without assigning the correction to a tax period.
+  for (const adjustment of data.ledger.adjustments ?? [])
+    years.add(Number(adjustment.date.slice(0, 4)));
 
   const income = fields.filter((field) => field.form === "EÜR");
   const advances = fields.filter((field) => field.form === "UStVA");

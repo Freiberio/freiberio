@@ -32,7 +32,7 @@
 ### 2. Preserve accounting history and resolve corrections
 
 - [ ] Record who changed what, when and why, with prior versions and links to supporting evidence. Cover imports, expenses, payments, valuations, allocations, evidence, undo and reversals. Provide a readable history inside the encrypted workspace. Review traceability with a qualified adviser against [§ 146 AO](https://www.gesetze-im-internet.de/ao_1977/__146.html).
-- [ ] Resolve the current [invoice adjustment limitation](accounting.md#issued-documents-and-receipts). Distinguish an address correction from a change in amount or VAT. Show outstanding credits and refunds and let users resolve the affected periods without clearing unrelated checks.
+- [ ] Resolve the [invoice adjustment cases](accounting.md#what-changes-after-a-correction). Distinguish an address correction from a change in amount or VAT. Link partial and full refunds to the original credit, show the balance still owed and resolve each affected return without clearing unrelated checks.
 - [ ] Follow the [submission sequence](accounting.md#implementation-sequence-for-submission-tracking). Preserve exact submitted figures and lock each return separately. Check every write and restore. Route a later change through a linked amendment showing the original, proposed amounts and differences.
 - [ ] Compare [rule revisions](accounting.md#corrections-to-released-rules) on the same saved facts. Request review only where a change affects the result.
 

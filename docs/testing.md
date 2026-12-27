@@ -74,10 +74,12 @@ Each successful command advances the ledger revision once, even when it changes 
 | `allocate`, `receipt` | Create payments, allocations, matches and sale reviews. A receipt can add a fee bill and payment. Replacing a personal share archives it, as for `expense`. | Yes |
 | `reviewSale` | Archives the conversion, payment and match. A date correction can reorder instalments and reopen affected reviews. | Yes |
 | `reopen` | Archives the selected classification, bill or sale and clears its confirmation. | Yes |
-| `reverse` | Archives the selected settlement, removes its fee and linked transfers, and reopens later instalments of that invoice. Keeps statement rows. | Yes |
+| `reverse` | Archives the selected settlement, removes its fee and linked transfers and keeps the statement. Archives each affected later confirmation as `reopen` in the same revision before clearing it. | Yes |
 | `undo` | Restores prior ledger records, retains document metadata and appends an audit entry. For a newly linked bill created by `expense`, keeps the unconfirmed bill and its assets. | No |
 
 Immediate Undo needs the returned ledger object, token and revision. A restored copy cannot use that token. [Import history](../tests/unit/imports.test.ts) uses persisted row IDs and works after reload.
+
+Run `node --import tsx --test tests/unit/bank-operations.test.ts tests/unit/receivables.test.ts tests/unit/invoice-adjustments.test.ts` to compare [unlinking](architecture.md#instalment-review-history) with [invoice correction](accounting.md#what-changes-after-a-correction). Check that a middle reversal preserves unrelated and pending shares, Undo preserves the history and reconfirmation uses the new VAT share. Check the original bank source across address correction, cancellation, partial refund and replacement.
 
 For financial changes, compare individual contributions as well as totals in [receivables](../tests/unit/receivables.test.ts), [GBP settlements](../tests/unit/sterling.test.ts) and [accounting](../tests/unit/accounting.test.ts). Two €9.99 instalments in the bank scenarios contribute €8.39 and €8.40 net respectively. Reversing the first changes the rounding basis for the second.
 
@@ -215,7 +217,7 @@ The separate [infrastructure recovery drill](backups.md#infrastructure-recovery-
 
 Run the following checks on the host against the local DDEV site.
 
-- `BANK_TEST_MATRIX=1 BANK_TEST_CORE=1 node --import tsx tests/browser/bank-browser.ts` checks account name collisions and duplicate previews, unique and competing two-bill suggestions, partial and grouped receipts, selective unlink and Undo, invoice review from Taxes, and Back and Forward navigation. It tests correction dismissal and issuance, paid cancellation on desktop, replacement drafts on mobile, downloaded PDF text (requires Poppler’s `pdftotext`) and encrypted restore.
+- `BANK_TEST_MATRIX=1 BANK_TEST_CORE=1 node --import tsx tests/browser/bank-browser.ts` checks account name collisions and duplicate previews, unique and competing two-bill suggestions, partial and grouped receipts, selective unlink and Undo, invoice review from Taxes, and Back and Forward navigation. It tests correction dismissal and issuance, paid cancellation on desktop, replacement drafts on mobile, the refund warning only when a credit is present, downloaded PDF text (requires Poppler’s `pdftotext`) and encrypted restore.
 - `BANK_TEST_MATRIX=1 BANK_TEST_SHORTCUTS=1 BANK_TEST_LAYOUT=1 node --import tsx tests/browser/bank-browser.ts` measures the first complete mobile transaction in both languages and themes at normal and enlarged text sizes.
 
 Unit tests cover account upgrades, partial and grouped receipts, tax rounding, selective unlinking, stale changes, replacement drafts and encrypted backup round trips with receipts. The invoice tests check PDF generation and preservation of original content. They do not establish format compliance.

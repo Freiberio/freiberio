@@ -454,6 +454,11 @@ export async function checkCore(
   await accept("Issue correction");
   assert.deepEqual((await snapshot()).invoices, initial.invoices);
   assert.equal((await allocations(0))[0].amount, 56525);
+  const refundWarning = page.getByText(
+    t("Previous refunds are not deducted from this amount. Check your bank records before issuing a refund."),
+    { exact: true },
+  );
+  assert.equal(await refundWarning.count(), 0);
   if (narrow) {
     await button("Correct invoice").click();
     await choice.selectOption("replace");
@@ -480,6 +485,7 @@ export async function checkCore(
   await page
     .getByText(t("Review for refund or reassignment"), { exact: false })
     .waitFor();
+  await refundWarning.waitFor();
   await routeTo("/backups");
   const [backup] = await Promise.all([
     page.waitForEvent("download"),
