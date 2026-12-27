@@ -32,7 +32,7 @@ npm run build
 
 The first command creates local configuration only if `.env` is missing. These checks do not start a MySQL server. The [registration test](../tests/unit/registration.test.ts) in `npm test` exercises Better Auth handlers with in-memory storage and simulated mail, including pending links issued before confirmation became mandatory.
 
-Run `npm run test:registration` on a host with Brave or set `PASSKEY_TEST_BROWSER` to a Chromium executable. It renders the English and German forms with first-account, open and closed registration policies and intercepts all requests. It needs no running app, database or mailbox.
+Run `npm run test:registration` on a host with Brave or set `PASSKEY_TEST_BROWSER` to a Chromium executable. It checks the [compact logo and theme overrides](development.md#icons-and-sign-in-page) and renders the English and German forms with first-account, open and closed registration policies. All requests are intercepted. It needs no running app, database or mailbox.
 
 ## Finance drawer decisions
 

@@ -13,6 +13,7 @@ import { accountPath } from "@/lib/auth-policy";
 import { useLanguage } from "./language-provider";
 import { LanguageSwitcher } from "./language-switcher";
 import { ThemeToggle } from "./theme-toggle";
+import { BrandLogo } from "./brand";
 import { WorkspaceLink } from "./navigation";
 import { AccountPasswordField, NewAccountPasswordFields } from "./account-password-fields";
 import { validAccountPassword } from "@/lib/password-policy";
@@ -133,7 +134,7 @@ export function AccountAccess({
   if (inSettings) return <div className="account-access">{card}</div>;
   return (
     <main className="encryption-gate account-access">
-      <header><strong>Freiberio</strong><LanguageSwitcher /><ThemeToggle /></header>
+      <header><BrandLogo /><LanguageSwitcher /><ThemeToggle /></header>
       {card}
     </main>
   );

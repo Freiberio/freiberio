@@ -125,11 +125,11 @@ Tax reminders are an in-app calendar, not email/push notifications or a filing/p
 
 The logged-in sidebar includes “Report an issue” on every workspace page. `src/components/report-issue.tsx` explains that GitHub reports are public and require a GitHub account, then links to existing issues or a new issue with static reproduction prompts. Both links open in a new tab; no workspace records, account details or current page URL are included. Keep the reminder to use fictional examples and redact screenshots. This is a public bug-reporting route, not a private support or security-reporting channel.
 
-The public homepage is separate from the app. The sign-in page keeps the language and theme controls above the account form.
+The public homepage is separate from the app. Sign-in and the workspace sidebar use the [logo as a Home link](../src/components/brand.tsx). Unlock, account access and password reset use the same artwork without a link. The [theme styles](../src/app/globals.css) select the [light](../public/logo-light.svg) or [dark](../public/logo-dark.svg) wordmark. Below 138 px of available logo space the header switches to the compact mark so the controls still fit.
 
 **Nordic Teal (27 December 2026).** The [shared theme](../src/app/globals.css) uses separate colours for teal fills, text on those fills and links. In light mode, using the fill colour for text on selected rows would fall below 4.5:1. Keep muted text darker than secondary icons for the same reason. The backup shortcut stays teal even when due. Use amber for warnings and review, red for errors and destructive actions, and green for success. Preserve stored project colours when updating the brand. The [contrast checks](../tests/unit/project-colors.test.ts) cover both themes.
 
-`npm run icons:generate` regenerates device assets from the Freiberio F mark. Keep browser SVG/ICO, Apple touch icon, standard/maskable manifest icons, pinned-tab SVG and Windows tile assets consistent with the logo. Explicit icon metadata is in the root layout; the web manifest is `src/app/manifest.ts`. There is no service worker or offline support.
+The [compact mark](../src/app/icon.svg) is also the browser SVG favicon. Keep its single filled path and 64 × 64 view box. After replacing it, run `npm run icons:generate` to rebuild the ICO, Apple touch icon, standard and maskable PNGs, pinned tab and Windows tiles. The [generator](../scripts/generate-icons.mjs) leaves the source SVG intact. Check [icon metadata](../src/app/layout.tsx) and the [web manifest](../src/app/manifest.ts) when changing asset names or sizes. There is no service worker or offline support.
 
 ## Encryption and workspace backups
 

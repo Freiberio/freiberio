@@ -16,6 +16,7 @@ import {
 import { useLanguage } from "./language-provider";
 import { LanguageSwitcher } from "./language-switcher";
 import { ThemeToggle } from "./theme-toggle";
+import { BrandLogo } from "./brand";
 import { WorkspaceLoading } from "./workspace/workspace-loading";
 import { authClient } from "@/lib/auth-client";
 import { useNavigationGuard, useUnsavedChanges } from "./navigation";
@@ -234,7 +235,7 @@ function LockedWorkspace({ owner }: { owner: string }) {
     return (
       <main className="encryption-gate">
         <header>
-          <strong>Freiberio</strong>
+          <BrandLogo />
           <LanguageSwitcher />
           <ThemeToggle />
           <button

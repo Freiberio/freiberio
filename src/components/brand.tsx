@@ -1,6 +1,6 @@
 /**
- * @file Home link for the workspace shell. Use WorkspaceLink so the brand obeys the
- * same unsaved-change checks as other navigation.
+ * @file Shared Freiberio logo. Account and unlock screens use the plain mark.
+ * Sign-in and the sidebar keep the guarded Home link.
  */
 
 "use client";
@@ -8,25 +8,20 @@
 import { WorkspaceLink } from "./navigation";
 import { useLanguage } from "./language-provider";
 
-export function Brand({ small = false }: { small?: boolean }) {
+/** CSS selects the asset before hydration using the saved or system theme. */
+export function BrandLogo() {
+  return <span className="brand-logo" role="img" aria-label="Freiberio" />;
+}
+
+export function Brand() {
   const { t } = useLanguage();
   return (
     <WorkspaceLink
       href="/"
-      className={`brand ${small ? "brand-small" : ""}`}
+      className="brand"
       aria-label={`Freiberio · ${t("Home")}`}
     >
-      <span className="brand-mark" aria-hidden="true">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-          <path
-            d="M7 20V4h11M7 11h9"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-          />
-        </svg>
-      </span>
-      <span>Freiberio</span>
+      <BrandLogo />
     </WorkspaceLink>
   );
 }
