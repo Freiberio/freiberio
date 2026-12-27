@@ -127,12 +127,15 @@ export function taxOverview(data: Finance, period: string, year: number = report
           (expense.vatDate ?? expense.date).startsWith(year + "-") &&
           expense.items.some((item) => isReverse(item.vat)),
       ));
-  // Adjustments have no per-return tax calculation yet. Even an address
-  // correction currently blocks the final balance across all years while
-  // leaving the confirmed contributions available for inspection.
+  // A details document changes only the buyer's street. Cancellations and
+  // replacements still need a separate decision about the affected returns,
+  // even when a bank debit accounts for the entire customer credit.
+  const financialAdjustments = (data.ledger.adjustments ?? []).filter(
+    (adjustment) => adjustment.kind !== "details",
+  );
   const incomplete =
     !calculator ||
-    !!data.ledger.adjustments?.length ||
+    financialAdjustments.length > 0 ||
     unmatchedSales ||
     toClassify.some((row) => row.date.startsWith(year + "-")) ||
     pending.some((review) => review.years.includes(year));
@@ -141,6 +144,7 @@ export function taxOverview(data: Finance, period: string, year: number = report
     years: [...years].sort((a, b) => b - a),
     pending,
     toClassify,
+    financialAdjustments,
     incomplete,
     invoiceChecks: checks.length,
     invoiceHref: invoiceCheckPath(checks),

@@ -486,6 +486,10 @@ export async function checkCore(
     .getByText(t("Review for refund or reassignment"), { exact: false })
     .waitFor();
   await refundWarning.waitFor();
+  await routeTo("/taxes");
+  const [address, cancellation] = final.ledger!.adjustments!;
+  await page.locator('a[href$="#adjust-' + cancellation.id + '"]').waitFor();
+  assert.equal(await page.locator('a[href$="#adjust-' + address.id + '"]').count(), 0);
   await routeTo("/backups");
   const [backup] = await Promise.all([
     page.waitForEvent("download"),

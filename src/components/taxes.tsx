@@ -811,7 +811,7 @@ export function Taxes({
           </>
         ) : (
           <>
-            {data.ledger.adjustments?.map((a) => (
+            {report.financialAdjustments.map((a) => (
               <WorkspaceLink
                 className="tax-notice"
                 key={a.id}

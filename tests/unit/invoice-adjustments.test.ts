@@ -165,9 +165,9 @@ test("a January address correction preserves the December receipt and exposes bo
   assert.equal(document.date, "2027-01-12");
   const after = checkDecemberReceipt(restored, bankId);
   assert.deepEqual(after.pending, []);
-  // Current safeguard until a correction can be assessed for each return.
-  assert.equal(after.incomplete, true);
-  assert.equal(annualBalance(after, "0").balance, null);
+  assert.equal(after.incomplete, false);
+  assert.deepEqual(after.financialAdjustments, []);
+  assert.equal(annualBalance(after, "0").balance, 9500);
   assert.deepEqual(after.years, [2027, 2026]);
   const next = taxOverview(finance(restored), "Q1", 2027);
   assert.equal(next.period, null);
@@ -175,7 +175,27 @@ test("a January address correction preserves the December receipt and exposes bo
   assert.equal(next.income.totals, null);
 });
 
-test("a paid cancellation leaves the credit open even after a separate partial refund", (t) => {
+test("address corrections cannot clear another review or hide a later cancellation", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15") });
+  const pending = allocate(receivables([50000], [59500]), 0, 59500);
+  const remaining = taxOverview(finance(post(pending, change(pending, "details"))), "Q4");
+  assert.equal(remaining.incomplete, true);
+  assert.equal(remaining.pending.length, 1);
+  assert.deepEqual(remaining.financialAdjustments, []);
+
+  const paid = paidInvoice();
+  const corrected = post(paid, change(paid, "details"));
+  const report = checkDecemberReceipt(corrected, paid.transactions![0].id);
+  assert.equal(annualBalance(report, "20").balance, 7500);
+  const cancelled = post(corrected, change(corrected, "cancel"));
+  const [address, cancellation] = cancelled.ledger!.adjustments!;
+  assert.equal(cancellation.previous, address.address);
+  const blocked = checkDecemberReceipt(cancelled, paid.transactions![0].id);
+  assert.deepEqual(blocked.financialAdjustments, [cancellation]);
+  assert.equal(annualBalance(blocked, "20").balance, null);
+});
+
+test("a refund reference alone cannot reduce the credit after a paid cancellation", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-14") });
   const paid = paidInvoice();
   const bankId = paid.transactions![0].id;
@@ -235,6 +255,7 @@ test("a replacement issued next year does not consume the original customer cred
   assert.deepEqual(restored.ledger!.allocations, paid.ledger!.allocations);
   const report = checkDecemberReceipt(restored, paid.transactions![0].id);
   assert.equal(annualBalance(report, "0").balance, null);
+  assert.deepEqual(report.financialAdjustments, restored.ledger!.adjustments);
   assert.deepEqual(taxOverview(finance(restored), "Q1", 2027).income.fields, []);
 });
 

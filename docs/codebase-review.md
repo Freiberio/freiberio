@@ -42,7 +42,9 @@ A lock cannot retract a PUT already sent. [Checking uncertain outcomes](#ownersh
 
 3. **P0.6 · Reviewed 27 December 2026.** The [adjustment tests](../tests/unit/invoice-adjustments.test.ts) trace a paid cancellation, a later partial refund, an address correction and a replacement across year end. A January correction used to be absent from the tax year selector if it was the year's only document. [taxOverview](../src/lib/tax-overview.ts) now includes that year without enabling a calculation.
 
-   **Still open** — Any adjustment, even a street correction in another year, blocks the annual VAT balance. A refund debit cannot reduce the displayed customer credit. The [worked example](accounting.md#what-changes-after-a-correction) shows why the credit alone is unsafe as an amount to repay. Separate document changes from changes in consideration, link actual refunds and decide the period for each return before enabling corrections. A [filed snapshot and locks](accounting.md#period-locks-and-corrections) remain outstanding.
+   **P0.6a · Fixed 27 December 2026.** A street correction used to block the annual VAT balance. Among invoice adjustments, only cancellations and replacements now trigger that safeguard. [The adjustment tests](../tests/unit/invoice-adjustments.test.ts) also check that unrelated reviews stay open.
+
+   **Still open** — A refund debit cannot reduce the displayed customer credit. The [worked example](accounting.md#what-changes-after-a-correction) shows why the credit alone is unsafe as an amount to repay. Separate document changes from changes in consideration, link actual refunds and decide the period for each return before enabling corrections. A [filed snapshot and locks](accounting.md#period-locks-and-corrections) remain outstanding.
 
 #### VAT reporting periods
 
