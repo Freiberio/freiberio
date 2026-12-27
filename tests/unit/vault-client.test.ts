@@ -24,6 +24,7 @@ import {
   writeLocal,
 } from "../../src/lib/vault/local";
 import { newExpense } from "../../src/lib/ledger";
+import { receivables } from "../fixtures/receivables";
 import { exampleBackup } from "../fixtures/workspace-backup";
 
 test("a form queued behind a refresh cannot overwrite the refreshed record", async (t) => {
@@ -405,7 +406,7 @@ test("local reads refresh, copy queued inputs and respect a cancelled read", asy
   assert.deepEqual(requests, ["PUT", "GET", "GET", "GET"]);
 });
 
-test("expense staging reuses identical originals and only edits the request copy", async (t) => {
+test("queued expenses keep the submitted files and reuse identical originals", async (t) => {
   const key = await importRecoveryKey(generateRecoveryKey());
   const data = exampleBackup();
   const envelope = await encryptWorkspace(key, data, {
@@ -418,8 +419,9 @@ test("expense staging reuses identical originals and only edits the request copy
   const objectId = crypto.randomUUID();
   const objectPath = "/api/vault/objects";
   let ciphertext: ArrayBuffer;
+  let stored = envelope;
   let reservations = 0;
-  let commits = 0;
+  const commits: (string[] | undefined)[] = [];
   t.mock.method(
     globalThis,
     "fetch",
@@ -439,38 +441,108 @@ test("expense staging reuses identical originals and only edits the request copy
       assert.equal(path, "/api/vault");
       assert.equal(init.method, "PUT");
       const body = JSON.parse(String(init.body));
-      assert.deepEqual(body.commit, commits ? undefined : [objectId]);
-      const { ledger } = await decryptWorkspace(key, body.envelope);
-      assert.equal(ledger!.documents.length, 1);
-      assert.deepEqual(ledger!.expenses.at(-1)!.documents, [
-        ledger!.documents[0].id,
-      ]);
-      commits++;
+      stored = body.envelope;
+      commits.push(body.commit);
       return Response.json({ ok: true });
     },
   );
 
-  const file = new File(["%PDF-1.6\nFictional attachment\n"], "fictional.pdf");
-  for (const revision of [0, 1]) {
+  async function submit(files: File[], nextSelection: File[]) {
+    const hasAttachment = files.length > 0;
     const expense = newExpense("REGULAR", "2026-03-20", 10000);
     expense.supplier = "Studio";
-    const saved = await saveBankCommand(
+    const pending = saveBankCommand(
       {
         action: "expense",
-        revision,
+        revision: commits.length,
         expense,
         assets: [],
         payments: [],
         confirm: "review",
         documents: [],
       },
-      [file, file],
+      files,
     );
+    // Reuse the form before the queued callback gets its first turn.
+    expense.supplier = "Next supplier";
+    files.splice(0, files.length, ...nextSelection);
+    const saved = await pending;
     assert.equal(saved.ok, true, saved.ok ? undefined : saved.error);
     assert.deepEqual(expense.documents, []);
+
+    const { ledger } = await decryptWorkspace(key, stored);
+    assert.equal(ledger!.documents.length, 1);
+    const original = ledger!.documents[0];
+    assert.equal(original.filename, "fictional.pdf");
+    const bill = ledger!.expenses.at(-1)!;
+    assert.equal(bill.supplier, "Studio");
+    assert.deepEqual(bill.documents, hasAttachment ? [original.id] : []);
   }
+
+  const file = new File(["%PDF-1.6\nFictional attachment\n"], "fictional.pdf");
+  const other = new File(["%PDF-1.6\nNext bill\n"], "next.pdf");
+  await submit([file, file], []);
+  await submit([file], [other]);
+  await submit([], [other]);
   assert.equal(reservations, 1);
-  assert.equal(commits, 2);
+  assert.deepEqual(commits, [[objectId], undefined, undefined]);
+});
+
+test("a queued external sale checks the submitted PDF count even after the list is cleared", async (t) => {
+  const key = await importRecoveryKey(generateRecoveryKey());
+  const data = receivables([10000], [11900]);
+  const envelope = await encryptWorkspace(key, data, {
+    workspaceId: "external",
+    keyId: crypto.randomUUID(),
+    revision: 1,
+  });
+  openVault("external", key, envelope, data);
+  t.after(() => lockVault(false));
+  const requests: string[] = [];
+  t.mock.method(globalThis, "fetch", async (path: string, init: RequestInit) => {
+    requests.push((init.method ?? "GET") + " " + path);
+    return Response.json({ envelope });
+  });
+
+  const date = "2026-12-10";
+  const files = ["one.pdf", "two.pdf"].map(
+    (name) => new File(["%PDF-1.6\n"], name),
+  );
+  const refresh = readLocal("workspace");
+  const pending = saveBankCommand(
+    {
+      action: "receipt",
+      revision: data.ledger!.revision,
+      bankId: data.transactions![0].id,
+      date,
+      conversionDate: date,
+      source: "Example",
+      rate: "1",
+      fee: 0,
+      feeCurrency: "EUR",
+      valuations: [],
+      external: {
+        number: "EXT-101",
+        client: "Example",
+        date,
+        serviceDate: date,
+        currency: "EUR",
+        total: 11900,
+        kind: "standard",
+        status: "REGULAR",
+        vatMinor: 1900,
+      },
+    },
+    files,
+  );
+  files.length = 0;
+  assert.equal((await refresh).status, 200);
+  assert.deepEqual(await pending, {
+    ok: false,
+    status: 400,
+    error: "Choose one PDF up to 10 MB.",
+  });
+  assert.deepEqual(requests, ["GET /api/vault"]);
 });
 
 test("a saved timer survives session expiry and includes time spent locked", async (t) => {

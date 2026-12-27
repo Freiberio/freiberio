@@ -53,7 +53,11 @@ Read [bank-workflow.test.ts](../tests/unit/bank-workflow.test.ts) and [expense-d
 | One standard line and one foreign VAT line | Keep the shared dates while the standard line has deductible input VAT. Hide them when neither line needs a period. Keep the entered foreign rate when switching treatments. |
 | A debit with an original foreign amount is partly used | Never infer a foreign remainder from the original amount. Preserve independently edited payment shares when changing the bill total. |
 
-For the local adapter, [vault-client.test.ts](../tests/unit/vault-client.test.ts) checks queued copies, cancelled reads, the CSV response, encrypted writes, file reuse and error statuses. Its held reads cover a refresh ahead of a save, a same-key reopen and a delayed 401. Check that the old session sends no new PUT, file request or export read. In the held PUT case the remote revision advances, but the reopened session must read it before a new save can succeed. [Form conflict tests](../tests/unit/form-conflicts.test.ts) cover projects, clients, time entries, effective dates and numbering. [Issue and restore tests](../tests/unit/invoice-issue.test.ts) exercise [JSON comparisons](architecture.md#comparing-saved-records).
+For the local adapter, [vault-client.test.ts](../tests/unit/vault-client.test.ts) checks queued copies, cancelled reads, the CSV response, encrypted writes, file reuse and error statuses. After submission, changing the file list must leave the saved expense and the one-PDF limit for an external sale intact.
+
+Held reads cover a refresh ahead of a save, a same-key reopen and a delayed 401. Check that the old session sends no new PUT, file request or export read. In the held PUT case the remote revision advances, but the reopened session must read it before a new save can succeed.
+
+[Form conflict tests](../tests/unit/form-conflicts.test.ts) cover projects, clients, time entries, effective dates and numbering. [Issue and restore tests](../tests/unit/invoice-issue.test.ts) exercise [JSON comparisons](architecture.md#comparing-saved-records).
 
 ## Bank operation regression tests
 

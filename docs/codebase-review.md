@@ -163,7 +163,9 @@ The [finance previews](architecture.md#finance-previews) repeat some checks for 
 
 The [architecture review](architecture.md#local-dispatch-decision) recommends retaining the dispatcher. The [queue fix](#queued-edits-across-a-lock) preserves the local request interface.
 
-**The command and its files have different lifetimes.** In an in-memory check, [saveBankCommand](../src/lib/vault/local.ts) received a fictional expense and one PDF. Changing the supplier and emptying the same file array immediately after submission saved the original supplier with no attachment. The command had already been serialized. File staging read the array later. The [expense editor](../src/components/expenses/expense-evidence.tsx) replaces its array and [incoming payments](../src/components/incoming-payment.tsx) create a fresh one. No dropped attachment was reproduced through either UI. Before adding another caller, decide whether to copy the list on submission and cover that choice in [vault-client tests](../tests/unit/vault-client.test.ts).
+**P1.5 · Fixed 27 December 2026.** An in-memory caller of [saveBankCommand](../src/lib/vault/local.ts) changed the supplier and cleared the file list after submission. The saved expense kept the original supplier but lost its PDF. Clearing two files also let an external sale skip the one-PDF limit. Neither failure was reproduced through the forms. [Expense evidence](../src/components/expenses/expense-evidence.tsx) replaces its selection and [incoming payments](../src/components/incoming-payment.tsx) pass a fresh array.
+
+[workspaceRequest](../src/lib/vault/client.ts) now takes a shallow copy of the selection before joining the queue. This preserves order without copying file contents. [Queue tests](../tests/unit/vault-client.test.ts) clear, replace and extend the caller’s list, inspect the saved links, check reuse of identical files and reject two external PDFs before upload.
 
 ## Remaining documentation gaps
 
