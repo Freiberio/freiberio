@@ -60,10 +60,10 @@
     "yaml": "^1.10.3"
   },
   "description": "Time tracking and invoicing exclusively for Freiberufler in Germany using EÜR.",
-  "license": "GPL-3.0-only",
+  "license": "SUL-1.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joehuggans/freiberio.git"
+    "url": "git+https://github.com/Freiberio/freiberio.git"
   },
   "engines": {
     "node": ">=24 <25"
