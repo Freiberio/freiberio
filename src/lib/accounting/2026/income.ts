@@ -1,5 +1,5 @@
 /**
- * @file DE-2026.3 direct bank classifications and invoice receipts. EUR
+ * @file DE-2026.4 direct bank classifications and invoice receipts. EUR
  * payments reuse the checks for direct entries before apportioning the frozen
  * invoice lines. A full GBP settlement goes through currency.ts instead.
  * See docs/accounting.md#amounts-and-instalments.
@@ -15,13 +15,14 @@ import type {
 } from "../../ledger";
 import { distribute } from "../calculations/allocation";
 import { ratio } from "../calculations/rounding";
-import { sterlingPreview } from "./currency";
+import { sterlingPreview, supportsSettlement } from "./currency";
 import {
   checkTreatment,
   hold,
   supported,
   unknownYear,
   unsupportedCurrency,
+  unsupportedSettlement,
   unsupportedSale,
   yearEndReview,
 } from "./eligibility";
@@ -160,8 +161,8 @@ export function previousInvoicePreview(
     return hold(unknownYear);
   if (conversion.vatDate && !supported(conversion.vatDate)) return hold(unknownYear);
   if (conversion.fee === null) return hold("Check the conversion fee before completing tax review.");
-  // This gate uses the invoice payment currency. An EUR invoice credited
-  // to a foreign bank balance still takes the ordinary EUR path below.
+  // Revisions 2 and 3 allowed any destination for a EUR invoice. Keep
+  // this check for restore. Current reports check both currencies first.
   if (
     payment.currency !== "EUR" &&
     (payment.currency !== "GBP" || bankCurrency !== "EUR")
@@ -262,8 +263,8 @@ export function directPreview(
   return previousDirectPreview(classification, { ...row, date: received }, status);
 }
 
-/** Apply the current sales timing rules before calculating any invoice share. */
-export function invoicePreview(
+/** Revision 3 added source dates. Its saved decisions still validate here. */
+export function timedInvoicePreview(
   invoice: SalesInvoice,
   payment: Payment,
   conversion: Conversion,
@@ -280,4 +281,17 @@ export function invoicePreview(
   if (timing === "service" && !matchesVatDate(conversion, invoice.serviceDate))
     return hold("Check the service completion date for this EU B2B sale.");
   return previousInvoicePreview(invoice, payment, conversion, bankCurrency, amountPreviouslyPaid);
+}
+
+/** Hold unsupported pairs even if an earlier review accepted the sale. */
+export function invoicePreview(
+  invoice: SalesInvoice,
+  payment: Payment,
+  conversion: Conversion,
+  bankCurrency: BankTransaction["currencyCode"],
+  amountPreviouslyPaid = 0,
+) {
+  if (!supportsSettlement(invoice.currency, bankCurrency))
+    return hold(unsupportedSettlement);
+  return timedInvoicePreview(invoice, payment, conversion, bankCurrency, amountPreviouslyPaid);
 }

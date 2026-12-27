@@ -1,5 +1,5 @@
 /**
- * @file DE-2026.3 purchase preview and compatibility with earlier confirmations.
+ * @file DE-2026.4 purchase preview and compatibility with earlier confirmations.
  * Review the bill as a whole before releasing its VAT, asset and cash entries.
  * See docs/accounting.md#tax-rule-revisions.
  */
@@ -254,7 +254,7 @@ export function currentConfirmation(expenseDraft: ExpenseDraft) {
   const { expense, payments } = expenseDraft;
   return (
     expense.confirmed &&
-    (expense.rule === rules.id || expense.rule === "DE-2026.2" ||
+    (expense.rule === rules.id || expense.rule === "DE-2026.3" || expense.rule === "DE-2026.2" ||
       (expense.rule === "DE-2026.1" &&
         !expense.items.some((item) => category2026[item.category] === 42) &&
         !payments.some((payment) => payment.amount < expense.total)))

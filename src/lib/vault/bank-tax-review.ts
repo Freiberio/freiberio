@@ -9,6 +9,8 @@ import {
   currentConfirmation,
   expensePreview,
 } from "../accounting";
+import { supportsSettlement } from "../accounting/2026/currency";
+import { unsupportedSettlement } from "../accounting/2026/eligibility";
 import { invoiceTiming } from "../accounting/2026/sale-timing";
 import type { BankTransaction } from "../bank";
 import {
@@ -231,12 +233,14 @@ export function reviewSale(data: BankWorkspace, command: SaleReview) {
   const invoice = books.invoices.find(
     (candidate) => candidate.id === invoiceId,
   )!;
+  const row = transactions.find((entry) => entry.id === match.bankId)!;
+  if (command.confirmed && !supportsSettlement(invoice.currency, row.currencyCode))
+    invalid(unsupportedSettlement);
   if (command.confirmed && invoiceTiming(invoice) === "receipt")
     acknowledgeCashVat(ledger, command.acknowledgeCashVat);
   if (command.correction) {
     // Only a pending match with no fee expense can be resolved in place.
     // Never replace an existing expense, payment, document or transfer.
-    const row = transactions.find((entry) => entry.id === match.bankId)!;
     if (
       sale.confirmed ||
       sale.feeExpense ||

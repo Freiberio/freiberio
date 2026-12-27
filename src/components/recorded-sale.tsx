@@ -114,8 +114,8 @@ export function RecordedSale({
     validFee,
     validDates,
     pendingFee,
+    supportedPair,
     sterling,
-    vatApplies,
     canValue,
     suggest,
   } = settlement;
@@ -142,11 +142,11 @@ export function RecordedSale({
   const needsAcknowledgement =
     timing === "receipt" && !ledger.cashVatAcknowledged && !preserved;
   const eligible = validSale && (!needsAcknowledgement || acknowledged);
+  // A historical confirmation can now be out of scope. Closing the drawer
+  // should leave that evidence untouched until the user edits the payment.
   const savedPayment =
-    !conversion.confirmed &&
-    !edits &&
-    !actions.skip &&
-    (sterling || pendingFee);
+    !edits && (!supportedPair ||
+      (!conversion.confirmed && !actions.skip && (sterling || pendingFee)));
   useUnsavedChanges(changed && !actions.busy, t("Discard unsaved changes?"));
 
   function changeDetail(patch: Partial<typeof details>) {
@@ -409,20 +409,24 @@ export function RecordedSale({
             amount={invoice.total}
             vatAmount={invoice.lines.reduce((sum, line) => sum + line.net, 0)}
           />
-          {cross && current.fee !== null && (
-            <ConversionBreakdown
-              payment={payment}
-              currency={row.currencyCode}
-              rate={current.rate}
-              fee={current.fee}
-              unit={current.feeCurrency}
-              income={valuations.find(
-                (valuation) =>
-                  valuation.purpose === "income" &&
-                  valuation.date === details.date,
-              )}
-            />
-          )}
+        </>
+      )}
+      {cross && validFee && validDates && current.fee !== null && (
+        <ConversionBreakdown
+          payment={payment}
+          currency={row.currencyCode}
+          rate={current.rate}
+          fee={current.fee}
+          unit={current.feeCurrency}
+          income={sterling ? valuations.find(
+            (valuation) =>
+              valuation.purpose === "income" &&
+              valuation.date === details.date,
+          ) : undefined}
+        />
+      )}
+      {canValue && (
+        <>
           {boundary && (
             <YearEndCheck
               date={nearBoundary(details.date) ? details.date : conversionDate}
@@ -506,11 +510,11 @@ export function RecordedSale({
           <>
             <button
               type="button"
-              className={pendingFee ? "button primary" : "button secondary"}
+              className={pendingFee || !supportedPair ? "button primary" : "button secondary"}
               disabled={actions.busy}
               onClick={actions.close}
             >
-              {t(pendingFee ? "Done" : "Finish later")}
+              {t(pendingFee || !supportedPair ? "Done" : "Finish later")}
             </button>
             {canValue && !preview.reason && (
               <button
@@ -535,7 +539,7 @@ export function RecordedSale({
             unchanged={!changed}
             cancel={t("Cancel")}
             warning={
-              changed && conversion.confirmed
+              changed && conversion.confirmed && supportedPair
                 ? t(
                     "Saving without confirmation removes the previous entry from the tax preview.",
                   )

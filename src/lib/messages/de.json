@@ -1645,6 +1645,7 @@
   "Sort ascending": "Aufsteigend sortieren",
   "Business and personal": "Betrieblich und privat",
   "Automatic reporting is unavailable for this currency or transaction. Record it here and report it separately.": "Für diese Währung oder Buchung gibt es keine automatische Auswertung. Erfasse sie hier und erkläre sie separat.",
+  "Payment matched. Freiberio can’t include this currency combination in tax totals. Report the sale separately.": "Zahlung zugeordnet. Freiberio kann diese Währungskombination bei der Steuerberechnung nicht berücksichtigen. Erkläre den Umsatz separat.",
   "Foreign purchases are for reconciliation only. EUR valuations cannot enable reporting.": "Fremdwährungskäufe dienen nur dem Abgleich. Auch mit EUR-Bewertung musst du sie separat erklären.",
   "Automatic GBP reporting requires one VAT treatment on a regular VAT invoice settled in EUR.": "Die automatische GBP-Auswertung erfordert eine Rechnung mit einheitlicher USt-Behandlung bei Regelbesteuerung und Gutschrift in EUR.",
   "Only wholly business, exempt GBP fees dated on conversion are supported. Verify the fee statement first.": "Nur vollständig betriebliche, steuerfreie GBP-Gebühren vom Umrechnungstag werden unterstützt. Prüfe zuerst den Gebührenbeleg.",

@@ -17,10 +17,11 @@ export const reportingRules = Object.freeze({
 
 // Retain earlier releases in the archive when the active list changes.
 // Restore checks a saved version independently of today's reporting choice.
-// Revision 3 changes sales recognition only. The 2026 coordinates, thresholds
-// and effective interval are identical for the archived revision.
-const previous = Object.freeze({ ...reportingRules, id: "DE-2026.2" as const });
-const archive = [previous, reportingRules] as const;
+// Revisions 3 and 4 changed sale eligibility. The 2026 form coordinates,
+// thresholds and effective interval are identical across these revisions.
+const revision2 = Object.freeze({ ...reportingRules, id: "DE-2026.2" as const });
+const revision3 = Object.freeze({ ...reportingRules, id: "DE-2026.3" as const });
+const archive = [revision2, revision3, reportingRules] as const;
 const releases = [reportingRules] as const;
 export const supportedYears = [...new Set(releases.map((r) => r.year))];
 const day = z.iso.date();
@@ -83,8 +84,8 @@ export function savedReviewRules(record: Review, date: string) {
 export function reviewMatches(record: Review, date: string) {
   const saved = savedReviewRules(record, date);
   const active = rulesForDate(date);
-  // The active preview checks legacy dates against the actual receipt or
-  // service month. Unaffected classifications do not need a new decision.
+  // The active preview rechecks source dates and settlement currencies.
+  // Unaffected reviews do not need a new decision.
   return !!saved && (saved.id === active?.id ||
-    (saved.id === "DE-2026.2" && active?.id === "DE-2026.3"));
+    (active?.id === "DE-2026.4" && (saved.id === revision2.id || saved.id === revision3.id)));
 }

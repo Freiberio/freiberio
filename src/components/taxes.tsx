@@ -9,6 +9,7 @@
 import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { statementParty } from "@/lib/bank";
+import { unsupportedSettlement } from "@/lib/accounting/2026/eligibility";
 import {
   ArrowRight,
   CalendarDays,
@@ -484,6 +485,7 @@ type Group = keyof typeof reviewGroups;
 // Keep the original explanations and count every source only once. Resolve
 // explicit reporting limitations before suggesting a missing receipt as a fix.
 const separateReasons = new Set<Message>([
+  unsupportedSettlement,
   "No verified rules for this tax year.",
   "Check the tax treatment.",
   "Automatic reporting is unavailable for this currency or transaction. Record it here and report it separately.",

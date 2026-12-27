@@ -328,7 +328,7 @@ export function validateLedger(data: Finance) {
       const calculator = calculatorForRevision(
         savedReviewRules(conversion, payment.date)?.id,
       );
-      if (calculator?.revision === "DE-2026.3" && invoiceTiming(invoice) === "receipt")
+      if (calculator && calculator.revision !== "DE-2026.2" && invoiceTiming(invoice) === "receipt")
         requireValid(ledger.cashVatAcknowledged);
       requireValid(
         calculator &&
@@ -525,7 +525,7 @@ export function validateLedger(data: Finance) {
       const calculator = calculatorForRevision(
         savedReviewRules(classification, row.date)?.id,
       );
-      if (calculator?.revision === "DE-2026.3" && cashSale(classification.kind))
+      if (calculator && calculator.revision !== "DE-2026.2" && cashSale(classification.kind))
         requireValid(ledger.cashVatAcknowledged);
       if (calculator?.revision === "DE-2026.2")
         requireValid(!classification.receivedOn && !classification.serviceDate);

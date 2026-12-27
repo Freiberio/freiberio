@@ -1,6 +1,6 @@
 # Fictional calendar inputs. Quotes are GBP per EUR, by service month.
 year: 2026
-revision: DE-2026.3
+revision: DE-2026.4
 rates: { standard: 19, reduced: 7 }
 vatGbpPerEur:
   patent-attorney:

@@ -1,6 +1,6 @@
 # Codebase review and follow-up priorities
 
-Reviewed 25–27 December 2026 against the development version with payload format 8 and tax rules DE-2026.2 and DE-2026.3. Resolved findings retain the original failure and link to regression tests. Open findings still need decisions or evidence. The [release plan](development-backlog.md#release-plan) tracks readiness for real data.
+Reviewed 25–27 December 2026 against the development version with payload format 8 and tax rules DE-2026.2 through DE-2026.4. Resolved findings retain the original failure and link to regression tests. Open findings still need decisions or evidence. The [release plan](development-backlog.md#release-plan) tracks readiness for real data.
 
 Record defects found during the refactoring here. The [complexity reduction plan](complexity-reduction-plan.md#after-p7--review-the-documented-bugs) schedules a review of open findings after P7. The priorities below describe the urgency of each finding independently of the refactoring phases.
 
@@ -34,9 +34,9 @@ A lock cannot retract a PUT already sent. [Checking uncertain outcomes](#ownersh
 
 1. **P0.4 · Fixed 27 December 2026.** A December sale could be confirmed in Q1 with no pending review. [Sales VAT timing](#vat-reporting-periods) now follows the applicable event. Conflicting saved decisions stay available for review.
 
-2. **P0.5 · Currency support depends on which side is foreign.** Reproduced with the €119 invoice from the [period review](#vat-reporting-periods) and a USD 130.90 credit on 10 December. Use [recordInvoiceReceipt](../src/lib/vault/bank-sales.ts) with a manual rate of 1.10 USD/EUR, same-day conversion and zero USD fee. Use the 10 December receipt date, acknowledge cash VAT and confirm with no valuations. The EUR payment passes the ordinary sale checks, posts €100 plus €19 and leaves no pending review. [invoicePreview](../src/lib/accounting/2026/income.ts) selects the foreign path by payment currency. No separate foreign balance valuation follows from that confirmation.
+2. **P0.5 · Fixed 27 December 2026.** Under DE-2026.3 a €119 invoice credited as $130.90 on 10 December at 1.10 USD/EUR with no fee could post €100 plus €19 without valuing the USD balance. The [regression test](../tests/unit/settlement-currencies.test.ts) reproduced this for all 16 non-EUR destinations. DE-2026.4 checks [both currencies](accounting.md#settlement-currencies-in-2026). Only EUR into EUR and qualifying GBP into EUR can enter automatic totals. The [payment drawer](../tests/browser/settlement-currencies-browser.ts) keeps the match and flags older decisions for separate reporting.
 
-   **Next** — Decide what the preview can claim for each invoice and bank currency pair. Test both directions, retained foreign balances, fees and reversals alongside [sterling](../tests/unit/sterling.test.ts). Have a tax professional review the [2026 line choices](accounting.md#confirming-a-gbp-receipt-in-2026), timing, reverse charge, assets and year-end rent against original documents and forms.
+   **Still open** — Verify any additional currency pair with independent examples before enabling it. Have a tax professional review the [2026 line choices](accounting.md#confirming-a-gbp-receipt-in-2026), timing, reverse charge, assets and year-end rent against original documents and forms.
 
 3. **P0.6 · Corrections lack a complete tax history.** [invoiceBalances](../src/lib/ledger.ts) can show credit after cancellation. [taxOverview](../src/lib/tax-overview.ts) treats any adjustment in the ledger as a reason for incompleteness, including an address correction, without narrowing by report year. The system has no filed snapshot or period lock. A live estimate can change after a correction or restore.
 

@@ -1,17 +1,27 @@
 /**
- * @file DE-2026.3 recognition of GBP invoice receipts and their linked fees.
+ * @file DE-2026.4 recognition of GBP invoice receipts and their linked fees.
  * exchange.ts owns the rate arithmetic. This module decides which valuations
  * qualify and when the receipt, VAT and difference reach the worksheets.
  * See docs/accounting.md#confirming-a-gbp-receipt-in-2026.
  */
 
 import { maxBankAmount } from "../../bank";
+import type { CurrencyCode } from "../../billing";
 import { euros, settlement, valuationSchema } from "../../exchange";
 import type { Conversion, Finance, Payment, SalesInvoice } from "../../ledger";
 import { ratio } from "../calculations/rounding";
 import { hold, supported, unknownYear, unsupportedSale } from "./eligibility";
 import { nearBoundary } from "./euer";
 import { collectedVatLine, collector } from "./forms";
+
+/**
+ * Matching the net credit does not value a retained foreign balance. The
+ * only foreign receipt we can value is a full GBP settlement into EUR.
+ * The invoice preview checks the amounts and evidence separately.
+ */
+export function supportsSettlement(invoice: CurrencyCode, bank: CurrencyCode) {
+  return bank === "EUR" && (invoice === "EUR" || invoice === "GBP");
+}
 
 /**
  * Only a fee paid from a linked GBP receipt into EUR qualifies. The euro equivalent

@@ -1,5 +1,5 @@
 /**
- * @file Which event determines the VAT period for a sale under DE-2026.3.
+ * @file Which event determines the VAT period for a sale under DE-2026.4.
  * Filing frequency only groups that date. Keep the receipt, service, bank
  * booking and exchange dates distinct. See docs/accounting.md#vat-reporting-period.
  */

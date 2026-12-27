@@ -1,5 +1,5 @@
 /**
- * @file Asset choices and annual schedules for DE-2026.3. The acquisition
+ * @file Asset choices and annual schedules for DE-2026.4. The acquisition
  * month and immediate deduction methods belong to this release. See
  * docs/accounting.md#assets-and-remaining-review-cases.
  */

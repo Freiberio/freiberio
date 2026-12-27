@@ -18,6 +18,8 @@ import { chromium } from "playwright-core";
 import { switchLanguage } from "./language-browser";
 import { categorisationWorkspace } from "../fixtures/bank-categorisation";
 import { allocate, receivables } from "../fixtures/receivables";
+import { foreignCredit, previouslyConfirmedCredit } from "../fixtures/foreign-credit";
+import { checkForeignCredit } from "./settlement-currencies-browser";
 import { checkSaleVatPeriod } from "./sale-vat-period-browser";
 import { checkImports } from "./imports-browser";
 import { checkSplits } from "./split-browser";
@@ -68,7 +70,9 @@ async function main() {
       ["de", false],
       ["en", true],
     ] as const;
+    const testCurrency = process.env.BANK_TEST_CURRENCY;
     const cases =
+      testCurrency ||
       process.env.BANK_TEST_STOCK ||
       process.env.BANK_TEST_HISTORY ||
       process.env.BANK_TEST_PROJECTS ||
@@ -125,6 +129,8 @@ async function main() {
       let backup;
       if (process.env.BANK_TEST_STOCK) backup = stockWorkspace();
       else if (process.env.BANK_TEST_CORE) backup = coreWorkspace();
+      else if (testCurrency)
+        backup = narrow ? previouslyConfirmedCredit() : foreignCredit();
       else if (testSalePeriods)
         backup = allocate(receivables([10000], [11900]), 0, 11900);
       else if (shortcuts)
@@ -364,6 +370,8 @@ async function main() {
         };
         if (process.env.BANK_TEST_CORE)
           await checkCore(page, locale, routeTo, snapshot);
+        else if (testCurrency)
+          await checkForeignCredit(page, locale, snapshot);
         else if (testSalePeriods)
           await checkSaleVatPeriod(page, locale, snapshot);
         else if (process.env.BANK_TEST_DRAWERS)
@@ -382,6 +390,7 @@ async function main() {
         assert.deepEqual(pageErrors, []);
         await context.close();
         console.log(
+          testCurrency ? "Foreign credit review passed" :
           process.env.BANK_TEST_CORE
             ? "Core accounting passed"
             : process.env.BANK_TEST_LAYOUT

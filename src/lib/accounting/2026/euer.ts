@@ -1,5 +1,5 @@
 /**
- * @file DE-2026.3 cash recognition. The receipt and expense checks share
+ * @file DE-2026.4 cash recognition. The receipt and expense checks share
  * the year-end window. Only rent can move an expense share to another year.
  * See docs/accounting.md#amounts-and-instalments.
  */

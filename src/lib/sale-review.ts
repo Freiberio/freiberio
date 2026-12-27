@@ -5,6 +5,7 @@
  */
 
 import { invoicePreview, nearBoundary } from "./accounting";
+import { supportsSettlement } from "./accounting/2026/currency";
 import { invoiceTiming, invoiceVatDate, matchesVatDate } from "./accounting/2026/sale-timing";
 import type { BankTransaction } from "./bank";
 import { suggestedSaleRates, type Rates, type Valuation } from "./exchange";
@@ -65,8 +66,9 @@ export function reviewSettlement(
     !!details.date && !!current.source.trim() && conversionDate >= details.date;
   const pendingFee = current.fee === null;
   const vatApplies = invoice.status === "REGULAR";
-  const sterling = invoice.currency === "GBP" && row.currencyCode === "EUR";
-  const canValue = !pendingFee && validFee && validDates;
+  const supportedPair = supportsSettlement(invoice.currency, row.currencyCode);
+  const sterling = supportedPair && invoice.currency === "GBP";
+  const canValue = supportedPair && !pendingFee && validFee && validDates;
   const suggest = sterling && vatApplies && canValue;
   return {
     row,
@@ -82,6 +84,7 @@ export function reviewSettlement(
     validFee,
     validDates,
     pendingFee,
+    supportedPair,
     sterling,
     vatApplies,
     canValue,
@@ -116,12 +119,17 @@ export function saleReview(
     correction,
     conversionDate,
     pendingFee,
+    supportedPair,
     sterling,
     canValue,
     suggest,
   } = settlement;
   const timing = invoiceTiming(invoice);
-  const vatDate = invoiceVatDate(timing, invoice.serviceDate, details.date, selectedDate);
+  // A correction to settlement evidence must not assign a tax date to a
+  // sale that cannot be reported here. Retain any historical date as saved.
+  const vatDate = supportedPair
+    ? invoiceVatDate(timing, invoice.serviceDate, details.date, selectedDate)
+    : conversion.vatDate;
   const suggestions = suggest && vatDate
     ? suggestedSaleRates(
         rates,
@@ -187,7 +195,7 @@ export function saleReview(
   const changed = edits || reviewed !== !!conversion.fxReviewed;
   // A legacy decision can be pending without the user having edited the form.
   // Offer confirmation immediately, but never dirty the drawer just by opening it.
-  const preserved = conversion.confirmed && !changed && timing !== "mixed" &&
+  const preserved = supportedPair && conversion.confirmed && !changed && timing !== "mixed" &&
     (timing !== "receipt" && timing !== "service" ||
       (!!vatDate && matchesVatDate(conversion, vatDate)));
 

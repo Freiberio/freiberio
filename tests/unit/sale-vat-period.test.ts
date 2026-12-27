@@ -1,5 +1,5 @@
 /**
- * @file Follow DE-2026.3 sales from receipt or service through the VAT
+ * @file Follow DE-2026.4 sales from receipt or service through the VAT
  * worksheets. Restore DE-2026.2 decisions without changing historical facts.
  */
 
@@ -79,7 +79,7 @@ test("a manual Q1 choice cannot move a December receipt, even via the local comm
   const saved = confirm(linked, null);
   const [sale] = saved.ledger!.conversions;
   assert.equal(sale.vatDate, receipt);
-  assert.equal(sale.rule, "DE-2026.3");
+  assert.equal(sale.rule, "DE-2026.4");
   assert.equal(saved.ledger!.cashVatAcknowledged, true);
   assert.equal(standardBase(saved, "Q1"), 0);
   assert.equal(standardBase(saved, "Q4"), 10000);
@@ -142,9 +142,11 @@ test("a compatible historical month survives unchanged without weakening new con
   assert.equal(taxOverview(finance(restored), "Q4").incomplete, false);
   assert.equal(review(restored, sale.vatDate).preserved, true);
   assert.deepEqual(restored.ledger, saved.ledger);
-  sale.rule = "DE-2026.3";
   saved.ledger!.cashVatAcknowledged = true;
-  assert.throws(() => parseWorkspaceBackup(saved), /Check payment amounts/);
+  for (const rule of ["DE-2026.3", "DE-2026.4"]) {
+    sale.rule = rule;
+    assert.throws(() => parseWorkspaceBackup(saved), /Check payment amounts/);
+  }
 });
 
 test("reopening and correcting the period preserves settlement and archives the old decision", () => {
