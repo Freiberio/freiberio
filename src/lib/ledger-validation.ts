@@ -6,6 +6,7 @@
 
 import { profileOn } from "./profile-history";
 import { bankTotals } from "./bank";
+import { refundDebit, refundLimits } from "./invoice-refunds";
 import { externalSale } from "./external-invoice";
 import type { WorkspaceBackup } from "./workspace-backup";
 import {
@@ -27,6 +28,8 @@ import {
   nearBoundary,
   yearEndConversionFee,
 } from "./accounting";
+import { supportsSettlement } from "./accounting/2026/currency";
+import { cashSale, invoiceTiming } from "./accounting/2026/sale-timing";
 import { expenseValidationRules, reportingRules, savedReviewRules } from "./tax-rules";
 import { convert, rateFromAmounts, settlement, euros } from "./exchange";
 import type { CurrencyCode } from "./billing";
@@ -253,8 +256,8 @@ export function validateLedger(data: Finance) {
       );
     if (conversion.oneOff)
       requireValid(
-        payment.currency === "GBP" &&
-          row.currencyCode === "EUR" &&
+        payment.currency !== "EUR" &&
+          supportsSettlement(payment.currency, row.currencyCode) &&
           (nearBoundary(payment.date) || nearBoundary(conversion.date)),
       );
     const result = settlement(
@@ -327,6 +330,8 @@ export function validateLedger(data: Finance) {
       const calculator = calculatorForRevision(
         savedReviewRules(conversion, payment.date)?.id,
       );
+      if (calculator && calculator.revision !== "DE-2026.2" && invoiceTiming(invoice) === "receipt")
+        requireValid(ledger.cashVatAcknowledged);
       requireValid(
         calculator &&
           !calculator.invoicePreview(
@@ -468,12 +473,30 @@ export function validateLedger(data: Finance) {
       expense.confirmed ? !preview.reasons.length : expense.rule === null,
     );
   }
+  // Recheck the whole timeline on restore and on changes to receipt dates
+  // or allocations, even when the refund classification itself did not change.
+  const refunds = ledger.classifications.some((entry) => entry.refundInvoiceId)
+    ? refundLimits(data)
+    : undefined;
   const classified = new Set<string>(),
     legs = new Set<string>();
   for (const classification of ledger.classifications) {
     const row = transactions.get(classification.bankId);
     requireValid(row && !classified.has(row.id));
     classified.add(row.id);
+    if (classification.refundInvoiceId) {
+      requireValid(
+        classification.kind === "refund" &&
+          !classification.confirmed &&
+          classification.vatDate === null &&
+          classification.vatMinor === null &&
+          refundDebit(row),
+      );
+      if (!refunds?.has(classification.refundInvoiceId))
+        throw new Error(
+          "Check the linked refund. The cancelled invoice must have enough EUR credit on each refund date.",
+        );
+    }
     if (classification.conversionId) {
       const conversion = ledger.conversions.find(
         (candidate) => candidate.id === classification.conversionId,
@@ -515,11 +538,17 @@ export function validateLedger(data: Finance) {
       classification.kind === "transfer" &&
       classification.rule === undefined &&
       classification.confirmed;
+    if (classification.receivedOn) requireValid(cashSale(classification.kind));
+    if (classification.serviceDate) requireValid(classification.kind === "eu");
     if (!classification.confirmed) requireValid(classification.rule == null);
     else if (!legacyTransfer) {
       const calculator = calculatorForRevision(
         savedReviewRules(classification, row.date)?.id,
       );
+      if (calculator && calculator.revision !== "DE-2026.2" && cashSale(classification.kind))
+        requireValid(ledger.cashVatAcknowledged);
+      if (calculator?.revision === "DE-2026.2")
+        requireValid(!classification.receivedOn && !classification.serviceDate);
       requireValid(
         calculator &&
           !calculator.directPreview(classification, row, classification.status)

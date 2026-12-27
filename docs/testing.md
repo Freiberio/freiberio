@@ -53,7 +53,7 @@ Read [bank-workflow.test.ts](../tests/unit/bank-workflow.test.ts) and [expense-d
 | One standard line and one foreign VAT line | Keep the shared dates while the standard line has deductible input VAT. Hide them when neither line needs a period. Keep the entered foreign rate when switching treatments. |
 | A debit with an original foreign amount is partly used | Never infer a foreign remainder from the original amount. Preserve independently edited payment shares when changing the bill total. |
 
-For the local adapter, [vault-client.test.ts](../tests/unit/vault-client.test.ts) checks queued copies, cancelled reads, the CSV response, encrypted writes, file reuse and error statuses. [Issue and restore tests](../tests/unit/invoice-issue.test.ts) exercise [JSON comparisons](architecture.md#comparing-saved-records).
+For the local adapter, [vault-client.test.ts](../tests/unit/vault-client.test.ts) checks queued copies, cancelled reads, the CSV response, encrypted writes, file reuse and error statuses. Its held reads cover a refresh ahead of a save, a same-key reopen and a delayed 401. Check that the old session sends no new PUT, file request or export read. In the held PUT case the remote revision advances, but the reopened session must read it before a new save can succeed. [Form conflict tests](../tests/unit/form-conflicts.test.ts) cover projects, clients, time entries, effective dates and numbering. [Issue and restore tests](../tests/unit/invoice-issue.test.ts) exercise [JSON comparisons](architecture.md#comparing-saved-records).
 
 ## Bank operation regression tests
 
@@ -66,7 +66,7 @@ Each successful command advances the ledger revision once, even when it changes 
 | `import` | Adds fresh rows and any new account. With a filename, records the inserted IDs in a batch. Can save a profile in the same write. | No |
 | `profile`, `deleteProfile` | Change mappings independently of saved transactions. | No |
 | `remove`, `undoImport` | Archive the row or batch IDs. Batch reversal marks the batch undone. Links or classifications block removal. | No |
-| `classify` | Archives a previous classification. Removing transfer evidence can reopen a fee. | Yes |
+| `classify` | Archives a previous classification. Removing transfer evidence can reopen a fee. Linking or clearing a refund changes the cancelled invoice’s credit. | Yes |
 | `expense` | Saves the bill, assets, evidence and payments. Edits archive the prior draft. Confirmation adds history. | Edits and new bills with bank links |
 | `bills` | Archives both drafts. Linking an existing payment preserves its review. Creating a payment clears the bill's review. | Yes |
 | `unlink`, `deleteExpense` | Archive the draft. Unlink can retain the payment, remove it or delete the bill. Deletion also releases matches, allocations and assets. | Yes |
@@ -74,10 +74,12 @@ Each successful command advances the ledger revision once, even when it changes 
 | `allocate`, `receipt` | Create payments, allocations, matches and sale reviews. A receipt can add a fee bill and payment. Replacing a personal share archives it, as for `expense`. | Yes |
 | `reviewSale` | Archives the conversion, payment and match. A date correction can reorder instalments and reopen affected reviews. | Yes |
 | `reopen` | Archives the selected classification, bill or sale and clears its confirmation. | Yes |
-| `reverse` | Archives the selected settlement, removes its fee and linked transfers, and reopens later instalments of that invoice. Keeps statement rows. | Yes |
+| `reverse` | Archives the selected settlement, removes its fee and linked transfers and keeps the statement. Archives each affected later confirmation as `reopen` in the same revision before clearing it. | Yes |
 | `undo` | Restores prior ledger records, retains document metadata and appends an audit entry. For a newly linked bill created by `expense`, keeps the unconfirmed bill and its assets. | No |
 
 Immediate Undo needs the returned ledger object, token and revision. A restored copy cannot use that token. [Import history](../tests/unit/imports.test.ts) uses persisted row IDs and works after reload.
+
+Run `node --import tsx --test tests/unit/bank-operations.test.ts tests/unit/receivables.test.ts tests/unit/invoice-adjustments.test.ts tests/unit/invoice-refunds.test.ts` to compare [unlinking](architecture.md#instalment-review-history) with [invoice correction](accounting.md#what-changes-after-a-correction). Check that a middle reversal preserves unrelated and pending shares, Undo preserves the history and reconfirmation uses the new VAT share. Verify the original bank source across address correction, cancellation and replacement. The [refund tests](../tests/unit/invoice-refunds.test.ts) cover dated limits, full repayment in parts, reassignment, clearing, unsupported currencies, changes to linked receipts and encrypted restore. Only the address correction leaves an otherwise complete annual balance available.
 
 For financial changes, compare individual contributions as well as totals in [receivables](../tests/unit/receivables.test.ts), [GBP settlements](../tests/unit/sterling.test.ts) and [accounting](../tests/unit/accounting.test.ts). Two €9.99 instalments in the bank scenarios contribute €8.39 and €8.40 net respectively. Reversing the first changes the rounding basis for the second.
 
@@ -109,7 +111,7 @@ Run these checks before and after changes to [the workspace](architecture.md#wor
 | Command | What to check |
 | --- | --- |
 | `node --import tsx tests/unit/workspace-time.test.ts` | Monday and month boundaries, 23- and 25-hour days, local query fields and eligibility after a selected row changes. |
-| `WORKSPACE_TEST=1 node --import tsx tests/browser/timer-browser.ts` | [Workspace scenarios](../tests/browser/workspace-browser.ts) in English and German. Check that the time bar and entry groups fill the padded workspace up to its standard 1,640 px limit. Select across pages, export a full day and retry a refused bulk update. Two tabs compare a rejected write with a [known lost edit](codebase-review.md#confirmed-lost-edit-in-two-tabs) after refresh. Update the old-name assertion when fixing that issue. A failed Bank read must replace the loading status with an error and allow a fresh read. |
+| `WORKSPACE_TEST=1 node --import tsx tests/browser/timer-browser.ts` | [Workspace scenarios](../tests/browser/workspace-browser.ts) in English and German. Check that the time bar and entry groups fill the padded workspace up to its standard 1,640 px limit. Select across pages, export a full day and retry a refused bulk update. Two tabs exercise an envelope conflict and a [stale form](codebase-review.md#confirmed-lost-edit-in-two-tabs). Keep the typed note, reject the stale rename locally and verify both changes after reopening. Cancel and confirm a profile section reload with a second draft open. Hold a read over a cross-tab lock and same-key reopen. Only a fresh edit may send a PUT. A failed Bank read must replace the loading status with an error and allow a fresh read. |
 | `node --import tsx tests/browser/invoice-browser.ts` | [Invoice staging](../tests/browser/invoice-browser.ts) starts from Tracker on English desktop and the Reports tab on German mobile. Both paths continue through issuing and PDF download. |
 | `BANK_TEST_MATRIX=1 BANK_TEST_PROJECTS=1 node --import tsx tests/browser/bank-browser.ts` | [Project filters](../tests/browser/projects-browser.ts), archive visibility, defaults for new projects and reselecting navigation badges in both languages on desktop and mobile. |
 
@@ -124,6 +126,10 @@ BANK_TEST_MATRIX=1 BANK_TEST_HISTORY=1 node --import tsx tests/browser/bank-brow
 BANK_TEST_MATRIX=1 BANK_TEST_STOCK=1 node --import tsx tests/browser/bank-browser.ts
 BANK_TEST_MATRIX=1 BANK_TEST_IMPORTS=1 node --import tsx tests/browser/bank-browser.ts
 BANK_TEST_MATRIX=1 BANK_TEST_INCOME=1 node --import tsx tests/browser/bank-browser.ts
+BANK_TEST_MATRIX=1 BANK_TEST_VAT=1 node --import tsx tests/browser/bank-browser.ts
+BANK_TEST_MATRIX=1 BANK_TEST_CURRENCY=1 node --import tsx tests/browser/bank-browser.ts
+BANK_TEST_MATRIX=1 BANK_TEST_CURRENCY=converted node --import tsx tests/browser/bank-browser.ts
+BANK_TEST_MATRIX=1 BANK_TEST_VAT=sales node --import tsx tests/browser/bank-browser.ts
 BANK_TEST_MATRIX=1 BANK_TEST_LOCALE=en node --import tsx tests/browser/bank-browser.ts
 BANK_TEST_MATRIX=1 BANK_TEST_LOCALE=de node --import tsx tests/browser/bank-browser.ts
 BANK_TEST_MATRIX=1 BANK_TEST_SPLITS=1 node --import tsx tests/browser/bank-browser.ts
@@ -131,11 +137,19 @@ BANK_TEST_MATRIX=1 BANK_TEST_DRAWERS=1 node --import tsx tests/browser/bank-brow
 BANK_TEST_MATRIX=1 BANK_TEST_UX=after node --import tsx tests/browser/bank-browser.ts
 ```
 
+Run `node --import tsx tests/unit/settlement-currencies.test.ts` for the [currency matrix](../tests/unit/settlement-currencies.test.ts). Each pair must reconcile the full invoice and bank credit. Check exact fields for all 17 pairs credited in EUR and a blocked sale confirmation for all 272 pairs credited in another currency. The [browser check](../tests/browser/settlement-currencies-browser.ts) with `BANK_TEST_CURRENCY=1` uses a new USD credit on desktop and a DE-2026.3 confirmation on mobile. Open **Review separately**, close without saving, then correct the receipt date. Compare the encrypted workspace after each step.
+
+Run `node --import tsx tests/unit/foreign-settlements.test.ts` for [receipt dates, VAT rates, rounding, fees and reversals](../tests/unit/foreign-settlements.test.ts). With `BANK_TEST_CURRENCY=converted`, compare a suggested USD rate on desktop with documented daily KWD evidence on mobile. Check that the USD lookup requests only the public table and KWD sends no request. Switching VAT events within the month must require fresh review for KWD.
+
+For [sales VAT timing](accounting.md#vat-reporting-period), run `node --import tsx tests/unit/sale-vat-period.test.ts`. Check the taxable base and collected VAT by period, annual totals and pending reviews. Try a forged VAT day, a corrected receipt, an EU service in another quarter and a GBP receipt converted later. Restore an older inconsistent decision and verify the source, match and history after explicit reconfirmation.
+
+The two VAT browser runs cover yearly, quarterly, monthly and unset filing frequency. `BANK_TEST_VAT=1` checks [direct income](../tests/browser/bank-categorisation-browser.ts), including switching treatment and correcting a historical period flagged in the expanded bank row. `BANK_TEST_VAT=sales` opens [one allocated invoice](../tests/browser/sale-vat-period-browser.ts). Check that its period is read-only, confirmation needs the first cash VAT acknowledgement, an unsupported receipt year blocks confirmation and the decrypted result uses 10 December. The mobile cases start with a restored DE-2026.2 January marker. They check the warning and archived decision after reconfirmation. `BANK_TEST_HISTORY=1` checks [filing-year and exact-date settings](../tests/browser/settings-history-browser.ts). Compare [tax history](../tests/unit/tax-history.test.ts) and [concurrent edits](../tests/unit/form-conflicts.test.ts) for scheduled and backdated changes.
+
 The [CSV import check](../tests/browser/imports-browser.ts) rejects one encrypted save before storage, checks that the preview remains open and retries it. The decrypted fixture must contain one account, profile, row and batch. It then reloads and tests overlapping imports, profile edits and batch reversal. This simulates a refused save. A lost acknowledgement after a successful write is a [separate recovery case](codebase-review.md).
 
 The [historical stock check](../tests/browser/stock-browser.ts) uses a [fictional version 6 backup](../tests/fixtures/legacy-stock.json) created before the category was retired. It filters a mixed expense by its second line and checks that the original category stays visible without becoming available on another line.
 
-The [dated settings browser check](../tests/browser/settings-history-browser.ts) saves address and VAT changes, checks date boundaries and manual overrides, and compares issued invoices, ledger and time records after an encrypted round trip. See [workspace screens](#workspace-screens) for project filters and sidebar shortcuts.
+The [dated settings browser check](../tests/browser/settings-history-browser.ts) cancels and then saves a new year's filing frequency and tax number together. It changes VAT status and frequency on an exact date, checks expense defaults either side and preserves an explicit override. Compare issued invoices, ledger and time records after the encrypted round trip. The [history tests](../tests/unit/tax-history.test.ts) also switch from quarterly to monthly to yearly and back, check totals and restore a future choice that temporarily matches the preceding year. See [workspace screens](#workspace-screens) for project filters and sidebar shortcuts.
 
 The [categorisation scenarios](../tests/browser/bank-categorisation-browser.ts) use a [fictional workspace](../tests/fixtures/bank-categorisation.ts). They exercise desktop keyboard controls, mobile touch, the Wolkenpost split, an instalment with two bank links, the converted invoice payment, failed saves, filters, partial balances and stale Undo. Set `BANK_TEST_SHORTCUTS=1` to run just these scenarios. The broader suite also covers category browsing, Escape and focus, statement imports, tax review and backup restoration. The [accounting](../tests/unit/accounting.test.ts) and [sterling](../tests/unit/sterling.test.ts) tests compare posting totals before and after changes.
 
@@ -149,7 +163,7 @@ Use `BANK_TEST_SPLITS=1` with the full matrix to capture the split drawers in `d
 
 The [motion checks](../tests/browser/drawer-browser.ts) verify that the slide and backdrop fade both finish while the native dialog is open. They cover the close button, Cancel, Escape, desktop backdrop clicks, keeping or discarding edits, a failed save and a successful retry. Each viewport runs in both themes with normal and reduced motion.
 
-For [expense editor](architecture.md#expense-editor) changes run `node --import tsx tests/unit/expense-draft.test.ts` and the `BANK_TEST_DRAWERS` matrix above. [checkMixedPurchase](../tests/browser/drawer-browser.ts) adds a second line, hides and restores its foreign rate and manual depreciation fields, then removes it. Check the original line and VAT period. The [full workflow](../tests/browser/bank-browser.ts) also switches a €0.03 gross line to net and back, queues two originals and saves a mixed bill.
+For [expense editor](architecture.md#expense-editor) changes run `node --import tsx tests/unit/expense-draft.test.ts` and the `BANK_TEST_DRAWERS` matrix above. [checkMixedPurchase](../tests/browser/drawer-browser.ts) adds a second line and checks its foreign VAT rate and manual depreciation fields. A bill date edit must preserve the acquisition date, useful life and source. Changing business use to 50% must show the warning, and restoring 100% must bring the schedule back. Removing the line must leave the original line and VAT period intact. The [full workflow](../tests/browser/bank-browser.ts) also switches a €0.03 gross line to net and back, queues two originals and saves a mixed bill.
 
 The [layout checks](../tests/browser/ux-browser.ts) capture a fictional paid paper purchase with an encrypted attachment, a possible bill match, the Bank menu, the expense list and the remaining workspace pages. They exercise final-field focus, background scroll lock, hidden validation, dirty drafts and backup history. The tests compare the decrypted fixture with its initial state after the walkthrough.
 
@@ -203,7 +217,7 @@ The separate [infrastructure recovery drill](backups.md#infrastructure-recovery-
 
 Run the following checks on the host against the local DDEV site.
 
-- `BANK_TEST_MATRIX=1 BANK_TEST_CORE=1 node --import tsx tests/browser/bank-browser.ts` checks account name collisions and duplicate previews, unique and competing two-bill suggestions, partial and grouped receipts, selective unlink and Undo, invoice review from Taxes, and Back and Forward navigation. It tests correction dismissal and issuance, paid cancellation on desktop, replacement drafts on mobile, downloaded PDF text (requires Poppler’s `pdftotext`) and encrypted restore.
+- `BANK_TEST_MATRIX=1 BANK_TEST_CORE=1 node --import tsx tests/browser/bank-browser.ts` checks account name collisions and duplicate previews, unique and competing two-bill suggestions, partial and grouped receipts, selective unlink and Undo, invoice review from Taxes, and Back and Forward navigation. It tests correction dismissal and issuance, paid cancellation on desktop, replacement drafts on mobile, downloaded PDF text (requires Poppler’s `pdftotext`) and encrypted restore. In [checkRefunds](../tests/browser/core-browser.ts), check that a debit with an unexplained exchange rate stays unlinked. On a plain debit, choose the invoice, switch categories and back, save, clear and undo the first match. The second debit settles the credit. Verify that unlinking the covering receipt is blocked and both debits remain visible on the invoice.
 - `BANK_TEST_MATRIX=1 BANK_TEST_SHORTCUTS=1 BANK_TEST_LAYOUT=1 node --import tsx tests/browser/bank-browser.ts` measures the first complete mobile transaction in both languages and themes at normal and enlarged text sizes.
 
 Unit tests cover account upgrades, partial and grouped receipts, tax rounding, selective unlinking, stale changes, replacement drafts and encrypted backup round trips with receipts. The invoice tests check PDF generation and preservation of original content. They do not establish format compliance.

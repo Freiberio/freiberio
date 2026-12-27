@@ -10,6 +10,8 @@ import type { Adjustment } from "../invoice-adjustment";
 import type { Issued, Review } from "../invoice-issue";
 import type { DraftInput } from "../invoices";
 import type { BankSaveResult } from "../ledger";
+import type { ProfileDraft } from "../profile-draft";
+import type { ProfileHistory } from "../profile-history";
 import type { ProfileSection } from "../routes";
 import type { Status } from "../types";
 import type {
@@ -24,10 +26,22 @@ import type { BankRequest } from "./bank-commands";
 import { workspaceRequest } from "./client";
 import type { Objects } from "./receipts";
 
+/** New records have no baseline. An existing form retains the row it opened. */
+type EditTarget<T> =
+  | { id: string; original: T }
+  | { id?: never; original?: never };
+
+type OriginalEntry = Omit<
+  WorkspaceBackup["entries"][number],
+  "createdAt" | "updatedAt" | "invoiceLineId"
+>;
+
 /** Form inputs before workspaceWrite validates them against the active snapshot. */
 export type WorkspaceEdit =
-  | ({ action: "save-client" } & z.input<typeof clientSchema>)
-  | ({ action: "save-project" } & z.input<typeof projectSchema>)
+  | ({ action: "save-client" } & z.input<typeof clientSchema> &
+      EditTarget<Omit<WorkspaceBackup["clients"][number], "createdAt">>)
+  | ({ action: "save-project" } & z.input<typeof projectSchema> &
+      EditTarget<Omit<WorkspaceBackup["projects"][number], "createdAt">>)
   | {
       action: "archive-client" | "archive-project";
       id: string;
@@ -35,9 +49,17 @@ export type WorkspaceEdit =
     }
   | ({ action: "start" } & z.input<typeof startSchema>)
   | ({ action: "manual" } & z.input<typeof manualSchema>)
-  | ({ action: "edit-entry" } & z.input<typeof editSchema>)
-  | { action: "set-start"; id: string; startedAt: string }
-  | { action: "stop" | "delete-entry"; id: string }
+  | ({ action: "edit-entry"; original: OriginalEntry } & z.input<
+      typeof editSchema
+    >)
+  | {
+      action: "set-start";
+      id: string;
+      startedAt: string;
+      originalStart: string;
+    }
+  | { action: "delete-entry"; id: string; original: OriginalEntry }
+  | { action: "stop"; id: string }
   | { action: "set-status"; ids: string[]; status: Status };
 
 export type InvoiceEdit =
@@ -66,10 +88,13 @@ type LocalEdits = {
   invoices: InvoiceEdit;
   "business-profile": {
     section: ProfileSection;
+    original: Partial<ProfileDraft>;
     fields: Partial<
       Omit<z.input<typeof businessProfileSchema>, "paymentTermsDays">
     > & { paymentTermsDays?: string | number };
     effectiveFrom?: string;
+    annualFrequency?: true;
+    originalTaxHistory?: ProfileHistory["tax"];
   };
   backups: { backup: WorkspaceBackup; revision: string; objects: Objects };
 };

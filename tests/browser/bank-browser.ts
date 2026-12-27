@@ -17,6 +17,11 @@ import { execFileSync } from "node:child_process";
 import { chromium } from "playwright-core";
 import { switchLanguage } from "./language-browser";
 import { categorisationWorkspace } from "../fixtures/bank-categorisation";
+import { allocate, receivables } from "../fixtures/receivables";
+import { foreignCredit, previouslyConfirmedCredit } from "../fixtures/foreign-credit";
+import { convertedReceipt } from "../fixtures/converted-receipt";
+import { checkConvertedReceipt, checkForeignCredit } from "./settlement-currencies-browser";
+import { checkSaleVatPeriod } from "./sale-vat-period-browser";
 import { checkImports } from "./imports-browser";
 import { checkSplits } from "./split-browser";
 import { checkDrawers } from "./drawer-browser";
@@ -66,7 +71,10 @@ async function main() {
       ["de", false],
       ["en", true],
     ] as const;
+    const testCurrency = process.env.BANK_TEST_CURRENCY;
+    const testConverted = testCurrency === "converted";
     const cases =
+      testCurrency ||
       process.env.BANK_TEST_STOCK ||
       process.env.BANK_TEST_HISTORY ||
       process.env.BANK_TEST_PROJECTS ||
@@ -119,18 +127,24 @@ async function main() {
       };
       const files = new Map<string, Buffer>();
       const ux = process.env.BANK_TEST_UX;
-      const backup = process.env.BANK_TEST_STOCK
-        ? stockWorkspace()
-        : process.env.BANK_TEST_CORE
-          ? coreWorkspace()
-          : shortcuts
-            ? categorisationWorkspace(
-                ux ? await paperReceipt(key, meta, files) : undefined,
-                process.env.BANK_TEST_SPLITS
-                  ? await paperReceipt(key, meta, files)
-                  : undefined,
-              )
-            : issuedWorkspace(["GBP", "GBP", "EUR"]);
+      const testSalePeriods = process.env.BANK_TEST_VAT === "sales";
+      let backup;
+      if (process.env.BANK_TEST_STOCK) backup = stockWorkspace();
+      else if (process.env.BANK_TEST_CORE) backup = coreWorkspace();
+      else if (testConverted)
+        backup = narrow ? convertedReceipt("KWD", "3.1", 31000) : convertedReceipt("USD", "0.9", 90000);
+      else if (testCurrency)
+        backup = narrow ? previouslyConfirmedCredit() : foreignCredit();
+      else if (testSalePeriods)
+        backup = allocate(receivables([10000], [11900]), 0, 11900);
+      else if (shortcuts)
+        backup = categorisationWorkspace(
+          ux ? await paperReceipt(key, meta, files) : undefined,
+          process.env.BANK_TEST_SPLITS
+            ? await paperReceipt(key, meta, files)
+            : undefined,
+        );
+      else backup = issuedWorkspace(["GBP", "GBP", "EUR"]);
       if (process.env.BANK_TEST_PROJECTS) addProjectExamples(backup);
       if (process.env.BANK_TEST_INCOME && narrow) {
         const credit = backup.transactions!.find((row) => row.description === "Sale")!;
@@ -141,6 +155,21 @@ async function main() {
         backup.businessProfile!.vatFrequency = narrow
           ? locale === "de" ? "MONTHLY" : "NOT_SET"
           : locale === "en" ? "YEARLY" : "QUARTERLY";
+      }
+      // Exercise both a new payment and an older confirmed Q1 marker
+      // through the actual encrypted load and review path in each language.
+      if (testSalePeriods && narrow) {
+        Object.assign(backup.ledger!.conversions[0], {
+          confirmed: true, rule: "DE-2026.2", vatDate: "2026-01-01",
+        });
+      }
+      if (process.env.BANK_TEST_VAT === "1") {
+        const bank = backup.transactions!.find((item) => item.description === "Queue D")!;
+        backup.ledger!.classifications.push({
+          id: randomUUID(), bankId: bank.id, kind: "standard", status: "REGULAR",
+          amount: 1190, vatMinor: 190, reference: "Service D",
+          confirmed: true, rule: "DE-2026.2", vatDate: "2026-01-01",
+        });
       }
       let stored = await encryptWorkspace(key, backup, meta);
       await context.route("**/api/vault", async (route) => {
@@ -198,9 +227,15 @@ async function main() {
       page.setDefaultTimeout(15000);
       const pageErrors: string[] = [];
       page.on("pageerror", (err) => pageErrors.push(err.message));
-      await context.route("**/api/reference/vat-rates", (route) =>
-        route.fulfill({ json: { "2026-12-GBP": "0.8" } }),
-      );
+      const rateRequests: string[] = [];
+      await context.route("**/api/reference/vat-rates*", (route) => {
+        assert.equal(route.request().method(), "GET");
+        assert.equal(route.request().postData(), null);
+        rateRequests.push(route.request().url());
+        return route.fulfill({
+          json: { "2026-12-GBP": "0.8", ...(testConverted && { "2026-12-USD": "1.25" }) },
+        });
+      });
       await page.goto(origin + (process.env.BANK_TEST_STOCK ? "/expenses" : "/bank"));
       await page.getByLabel("Recovery key", { exact: true }).fill(secret);
       await page
@@ -237,7 +272,7 @@ async function main() {
       }
       if (process.env.BANK_TEST_HISTORY) {
         await checkSettingsHistory(page, locale, narrow, backup, () => decryptWorkspace(key, stored));
-        assert.equal(stored.revision, 3);
+        assert.equal(stored.revision, 4);
         assert.deepEqual(pageErrors, []);
         console.log("Settings history passed", locale, narrow ? "mobile" : "desktop");
         await context.close();
@@ -345,6 +380,15 @@ async function main() {
         };
         if (process.env.BANK_TEST_CORE)
           await checkCore(page, locale, routeTo, snapshot);
+        else if (testConverted) {
+          await checkConvertedReceipt(page, locale, snapshot);
+          // Development can mount effects twice. Every request must fetch
+          // the complete public table, without a date or currency parameter.
+          assert.deepEqual([...new Set(rateRequests)], narrow ? [] : [origin + "/api/reference/vat-rates"]);
+        } else if (testCurrency)
+          await checkForeignCredit(page, locale, snapshot);
+        else if (testSalePeriods)
+          await checkSaleVatPeriod(page, locale, snapshot);
         else if (process.env.BANK_TEST_DRAWERS)
           await checkDrawers(page, locale, narrow, failNextSave, snapshot);
         else if (process.env.BANK_TEST_SPLITS)
@@ -361,6 +405,8 @@ async function main() {
         assert.deepEqual(pageErrors, []);
         await context.close();
         console.log(
+          testConverted ? "Foreign invoice into EUR passed" :
+          testCurrency ? "Foreign credit review passed" :
           process.env.BANK_TEST_CORE
             ? "Core accounting passed"
             : process.env.BANK_TEST_LAYOUT
@@ -372,7 +418,7 @@ async function main() {
                   : process.env.BANK_TEST_INCOME
                     ? "Income and external invoices passed"
                     : process.env.BANK_TEST_VAT
-                    ? "VAT periods passed " + backup.businessProfile!.vatFrequency
+                    ? (testSalePeriods ? "Invoice" : "Direct income") + " VAT periods passed " + backup.businessProfile!.vatFrequency
                     : "Bank shortcuts passed",
           locale,
           narrow ? "mobile" : "desktop",
@@ -1089,7 +1135,7 @@ async function main() {
         const desc = "Example FX incoming " + (index ? "B" : "A");
         await shortcut(bankRow(desc), t("Match invoice"));
         await invoice.selectOption(backup.invoices[index].id);
-        await field(t("Payment date") + " · GBP").fill("2026-12-05");
+        await field(t("Original payment received") + " · GBP").fill("2026-12-05");
         await selectField(t("Conversion fee")).selectOption("known");
         await selectField(t("Fee currency")).selectOption(unit);
         await field(t("Fee amount")).fill(index ? "5.80" : "5");

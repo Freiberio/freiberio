@@ -1,5 +1,5 @@
 /**
- * @file DE-2026.2 cash recognition. The receipt and expense checks share
+ * @file DE-2026.5 cash recognition. The receipt and expense checks share
  * the year-end window. Only rent can move an expense share to another year.
  * See docs/accounting.md#amounts-and-instalments.
  */
@@ -79,7 +79,7 @@ export function cumulativeShares(items: Impact[], paid: number) {
 
 /**
  * Post each instalment of a reviewed bill in payment order. The caller handles
- * linked GBP fees separately because their amount comes from settlement.
+ * linked foreign fees separately because their amount comes from settlement.
  */
 export function postExpensePayments(
   { expense, payments }: ExpenseDraft,

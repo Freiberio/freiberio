@@ -132,7 +132,7 @@ Keep the complete draft in [ExpenseEditor](../src/components/expenses/expense-ed
 5. Separate [individual item editing](../src/components/expenses/expense-items.tsx).
 6. Isolate [draft updates](../src/lib/expense-draft.ts) such as `patchExpense`, `addExpenseItem` and `removeExpenseItem` for [independent tests](../tests/unit/expense-draft.test.ts).
 
-Use the [editor checks](testing.md#reviewing-the-drawer-and-workspace) to review mixed-item expenses, rounding and contextual fields. Hide and restore fields to check that temporary changes preserve input. Track the [manual depreciation issue](codebase-review.md#manual-depreciation-can-be-replaced) separately.
+Use the [editor checks](testing.md#reviewing-the-drawer-and-workspace) to review mixed-item expenses, rounding and contextual fields. Hide and restore fields to check that temporary changes preserve input.
 
 **Completion criterion.** Each expense section has a clear responsibility, with consistent calculations and predictable state ownership.
 
@@ -151,7 +151,7 @@ Use the [editor checks](testing.md#reviewing-the-drawer-and-workspace) to review
 7. [Modal coordination](../src/components/workspace/workspace-dialog.tsx).
 8. [Workspace loading, refresh and mutations](../src/components/workspace/use-workspace-data.ts).
 
-Leave `refresh` and `mutate` until last because of the [confirmed stale edit across tabs](codebase-review.md#confirmed-lost-edit-in-two-tabs). Refreshing a snapshot can leave an open form holding older values. Check the [save order](architecture.md#refresh-and-save-order) and [workspace tests](testing.md#workspace-screens). The stale edit and [tracker totals after midnight](codebase-review.md#tracker-totals-after-midnight) remain separate follow-ups.
+The [stale edit across tabs](codebase-review.md#confirmed-lost-edit-in-two-tabs) was reproduced before and after the extraction. The later reliability phase covers it in the [save order](architecture.md#refresh-and-save-order) and [workspace tests](testing.md#workspace-screens). [Tracker totals after midnight](codebase-review.md#tracker-totals-after-midnight) remain a separate follow-up.
 
 **Completion criterion.** `WorkspaceApp` primarily coordinates navigation, shared state and the active workspace screen.
 
@@ -165,7 +165,7 @@ Leave `refresh` and `mutate` until last because of the [confirmed stale edit acr
 - [x] Isolate [distribute](../src/lib/accounting/calculations/allocation.ts). Keep the 2026 split between cost and paid input VAT in [cumulativeShares](../src/lib/accounting/2026/euer.ts). [invoiceBalances](../src/lib/ledger.ts) still supplies the cumulative amount paid before each receipt.
 - [x] Keep [assetOptions and assetSchedule](../src/lib/accounting/2026/depreciation.ts) with the 2026 choices and acquisition-month rules.
 - [x] Separate [purchase review](../src/lib/accounting/2026/expenses.ts), [item amounts](../src/lib/accounting/2026/items.ts), [VAT dates](../src/lib/accounting/2026/vat.ts) and [income](../src/lib/accounting/2026/income.ts). Preserve independent [ledger validation](../src/lib/ledger-validation.ts).
-- [x] Separate [sterlingPreview and conversionFees](../src/lib/accounting/2026/currency.ts) from rate arithmetic and bank settlement.
+- [x] Separate [foreignSalePreview and conversionFees](../src/lib/accounting/2026/currency.ts) from rate arithmetic and bank settlement.
 - [x] Trace [form mapping and totals](../src/lib/accounting/2026/forms.ts) through [summary](../src/lib/accounting/reporting.ts). Compare against the [annual scenarios](tax-year-testing.md) and [accounting regression tests](testing.md#accounting-regression-coverage).
 
 **Completion criterion.** Every existing financial scenario must produce identical amounts, dates, tax fields, pending reviews and source contributions. Compare the individual contributions even when the totals match.
@@ -202,10 +202,19 @@ For example, `before` still appears in three contracts. [invoiceBalances](../src
 
 During P1–P7, record findings in the [codebase review](codebase-review.md) with a fictional example, the observed result and any uncertainty about the expected behaviour. If an extraction introduces a difference, stop and investigate it in that step. Keep fixes for existing defects separate.
 
-Once P7 is complete, revisit every open finding, including any added during P5–P7. Work in order of impact.
+The reliability and data integrity phase follows P7. The numbers below refer to [review priorities](codebase-review.md), separate from the refactoring phases above.
 
-- [ ] Start with the [lost edit across tabs](codebase-review.md#confirmed-lost-edit-in-two-tabs), [queued edits across a lock](codebase-review.md#queued-edits-across-a-lock) and [financial decisions](codebase-review.md#financial-decisions). Separate reproducible data loss from cases that need a decision on VAT periods, currency support or corrections.
-- [ ] Review [bank history, classification, restored drafts and timer limits](codebase-review.md#p1--add-regression-cases-before-extending-the-affected-paths), [manual depreciation](codebase-review.md#manual-depreciation-can-be-replaced) and [tracker totals after midnight](codebase-review.md#tracker-totals-after-midnight). Check the [empty allocation input](codebase-review.md#empty-allocation-input), [order-sensitive comparisons](codebase-review.md#p2--improve-readability-in-small-tested-steps) and [queued file list](codebase-review.md#p7--review-local-dispatch).
+- [x] **P0.1** — Protect [open forms across tabs](codebase-review.md#confirmed-lost-edit-in-two-tabs). Reject stale saves and retain the user's input.
+- [x] **P0.2** — Bind [queued work](codebase-review.md#queued-edits-across-a-lock) to the submitting session and isolate delayed errors.
+- [x] **P0.3** — Preserve [manual depreciation choices](codebase-review.md#manual-depreciation-can-be-replaced) across edits and flag unavailable methods for review.
+- [x] **P0.4** — Review [VAT reporting periods](codebase-review.md#vat-reporting-periods) and add regression tests for invoice payments, direct income, purchases and restored decisions.
+- [x] Apply [DE-2026.3 sales timing](accounting.md#vat-reporting-period) and year-based filing frequency. Keep incompatible old decisions available for review without changing the saved record.
+- [x] **P0.5** — Check [every invoice and bank currency pair](../tests/unit/settlement-currencies.test.ts). Keep matches intact and exclude [unsupported settlements](accounting.md#settlement-currencies-in-2026) from automatic totals, including earlier confirmations.
+- [x] **Currency stages 1 and 2** — Generalise the full conversion calculation and enable [all 16 foreign invoice currencies settled in EUR](accounting.md#settlement-currencies-in-2026) in DE-2026.5. [Stage 3](development-backlog.md#deferred-work) covers retained balances.
+- [x] **P0.6** — Review [invoice corrections](codebase-review.md#financial-decisions) and preserve [affected instalment reviews](codebase-review.md#payment-reversal-history) on reversal.
+- [x] **P0.6a** — Keep [address-only corrections](accounting.md#what-changes-after-a-correction) in history without withholding an otherwise complete annual VAT balance.
+- [x] **P0.6b** — [Match EUR refunds](accounting.md#matching-a-customer-refund) to cancelled invoices and protect the remaining credit on edit, reversal and restore. [Correction periods and amendments](development-backlog.md#2-preserve-accounting-history-and-resolve-corrections) remain open.
+- [ ] **P1** — Review [classification, restored drafts and timer limits](codebase-review.md#p1--add-regression-cases-before-extending-the-affected-paths) and [tracker totals after midnight](codebase-review.md#tracker-totals-after-midnight). Check the [empty allocation input](codebase-review.md#empty-allocation-input), [order-sensitive comparisons](codebase-review.md#p2--improve-readability-in-small-tested-steps) and [queued file list](codebase-review.md#p7--review-local-dispatch).
 - [ ] For each confirmed defect, capture the failing case, fix it in its own change and verify the expected result. Update tests that deliberately demonstrate the old behaviour. Record the outcome and link the regression test in the review.
 
 **Completion criterion.** Each finding has a verified fix, a documented reason to retain the behaviour, or an explicit follow-up identifying the decision or evidence still needed.

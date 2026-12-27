@@ -8,7 +8,9 @@ import { readFile } from "node:fs/promises";
 import type { Page } from "playwright-core";
 import { translator, type Locale } from "../../src/lib/i18n";
 import {
-  conflictMessage,
+  retryEditMessage,
+  staleProfileMessage,
+  staleRecordMessage,
   type VaultEnvelope,
 } from "../../src/lib/vault/format";
 import type { WorkspaceBackup } from "../../src/lib/workspace-backup";
@@ -46,7 +48,8 @@ async function checkTrackerWidth(page: Page) {
       return {
         available,
         bar: main.querySelector(".entry-bar")!.getBoundingClientRect().width,
-        entries: main.querySelector(".day-group")!.getBoundingClientRect().width,
+        entries: main.querySelector(".day-group")!.getBoundingClientRect()
+          .width,
         overflow: document.documentElement.scrollWidth > window.innerWidth,
       };
     });
@@ -77,7 +80,10 @@ async function checkWorkspaceRetry(page: Page, locale: Locale) {
   } finally {
     failure.resolve();
   }
-  await main.getByRole("alert").filter({ hasText: t(error) }).waitFor();
+  await main
+    .getByRole("alert")
+    .filter({ hasText: t(error) })
+    .waitFor();
   assert.equal(await loading.count(), 0);
 
   await page.unroute("**/api/vault");
@@ -153,11 +159,132 @@ async function checkReports(page: Page, locale: Locale) {
   assert.equal(await invoice.count(), 0);
 }
 
-/**
- * Compare an old revision with an old form on a refreshed revision. The latter
- * currently overwrites a rename. Change that expectation with the eventual fix.
- * See docs/codebase-review.md#confirmed-lost-edit-in-two-tabs.
- */
+async function unlock(tab: Page, locale: Locale, secret: string) {
+  const t = translator(locale);
+  await tab.getByLabel(t("Recovery key"), { exact: true }).fill(secret);
+  await tab
+    .getByLabel(t("Remember an encrypted key on this device"), { exact: true })
+    .uncheck();
+  await tab
+    .getByRole("button", { name: t("Unlock workspace"), exact: true })
+    .click();
+  await tab
+    .getByRole("button", { name: t("Lock workspace"), exact: true })
+    .waitFor();
+}
+
+/** A confirmed reload may discard only the selected section of the profile. */
+async function checkProfileConflict(page: Page, other: Page, locale: Locale) {
+  const t = translator(locale);
+  const city = (tab: Page) => tab.locator('input[name="city"]');
+  const save = (tab: Page) =>
+    tab.getByRole("button", { name: t("Save business details"), exact: true });
+  const billing = page.locator(
+    '.profile-tabs a[href="/business-profile/billing"]',
+  );
+  const details = page.locator('.profile-tabs a[href="/business-profile"]');
+  const terms = page.locator('input[name="paymentTermsDays"]');
+  await goToSection(page, "/business-profile");
+  await goToSection(other, "/business-profile");
+  await city(page).fill("First city");
+  await billing.click();
+  await terms.fill("28");
+  await details.click();
+  await city(other).fill("Second city");
+  await save(other).click();
+  await other.locator(".profile-panel").getByText(t("Changes saved")).waitFor();
+
+  // A refresh updates the shared snapshot while both section drafts stay open.
+  const refreshed = page.waitForResponse("**/api/vault");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await refreshed;
+  await save(page).click();
+  const panel = page.locator(".profile-panel");
+  await panel
+    .getByRole("alert")
+    .filter({ hasText: t(staleProfileMessage) })
+    .waitFor();
+  assert.equal(await city(page).inputValue(), "First city");
+  const reload = panel.getByRole("button", { name: t("Reload this section") });
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await reload.click();
+  assert.equal(await city(page).inputValue(), "First city");
+  page.once("dialog", (dialog) => dialog.accept());
+  await reload.click();
+  await panel.getByText(t("Loading…")).first().waitFor({ state: "hidden" });
+  assert.equal(await city(page).inputValue(), "Second city");
+  await billing.click();
+  assert.equal(await terms.inputValue(), "28");
+  await panel.getByRole("button", { name: t("Save billing defaults") }).click();
+  await panel.getByText(t("Changes saved")).waitFor();
+  await goToSection(page, "/clients");
+}
+
+/** Hold one read across a lock. Let the independent unlock request through. */
+async function checkQueuedEdit(
+  page: Page,
+  other: Page,
+  locale: Locale,
+  secret: string,
+  current: () => VaultEnvelope,
+) {
+  const t = translator(locale);
+  const edit = page.getByRole("button", {
+    name: t("Edit client {name}", { name: "Third studio" }),
+    exact: true,
+  });
+  const name = page.locator('dialog input[name="name"]');
+  const save = page
+    .getByRole("dialog")
+    .getByRole("button", { name: t("Save changes"), exact: true });
+  await edit.click();
+  await name.fill("Queued studio");
+  const before = current().revision;
+  const release = Promise.withResolvers<void>();
+  let held = false;
+  let writes = 0;
+  await page.route("**/api/vault", async (route) => {
+    if (route.request().method() === "PUT") writes++;
+    else if (!held) {
+      held = true;
+      await release.promise;
+    }
+    await route.fallback();
+  });
+  try {
+    try {
+      const requested = page.waitForRequest("**/api/vault");
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await requested;
+      await save.click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: t("Saving…") })
+        .waitFor();
+      await other
+        .getByRole("button", { name: t("Lock workspace"), exact: true })
+        .click();
+      await unlock(page, locale, secret);
+      assert.equal(writes, 0);
+    } finally {
+      release.resolve();
+    }
+    // Rendering the directory requires a read behind the retired command.
+    await page.locator(".client-card h2").first().waitFor();
+    assert.equal(writes, 0);
+    assert.equal(current().revision, before);
+    await edit.click();
+    await name.fill("Fresh studio");
+    await save.click();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.equal(writes, 1);
+    assert.equal(current().revision, before + 1);
+  } finally {
+    await page.unroute("**/api/vault");
+  }
+}
+
+/** Protect both an old envelope and an old form on a refreshed envelope. */
 export async function checkWorkspace(
   page: Page,
   locale: Locale,
@@ -180,13 +307,7 @@ export async function checkWorkspace(
   await goToSection(page, "/clients");
   const other = await page.context().newPage();
   await other.goto(page.url());
-  await other.getByLabel(t("Recovery key"), { exact: true }).fill(secret);
-  await other
-    .getByLabel(t("Remember an encrypted key on this device"), { exact: true })
-    .uncheck();
-  await other
-    .getByRole("button", { name: t("Unlock workspace"), exact: true })
-    .click();
+  await unlock(other, locale, secret);
 
   const edit = (tab: Page, name: string) =>
     tab
@@ -224,7 +345,7 @@ export async function checkWorkspace(
   await save(page);
   await page
     .getByRole("alert")
-    .filter({ hasText: t(conflictMessage) })
+    .filter({ hasText: t(retryEditMessage) })
     .waitFor();
   assert.equal(await notes.inputValue(), "Edited in the first tab");
   assert.equal((await read()).clients[0].name, "Second studio");
@@ -241,12 +362,43 @@ export async function checkWorkspace(
     "Home",
   );
   assert.equal(await notes.inputValue(), "Edited in the first tab");
+  let writes = 0;
+  await page.route("**/api/vault", (route) => {
+    if (route.request().method() === "PUT") writes++;
+    return route.fallback();
+  });
+  await save(page);
+  await page
+    .getByRole("dialog")
+    .getByRole("alert")
+    .filter({ hasText: t(staleRecordMessage) })
+    .waitFor();
+  const draft = await notes.inputValue();
+  assert.equal(draft, "Edited in the first tab");
+  assert.equal((await read()).clients[0].name, "Third studio");
+  assert.equal(current().revision, initial.revision + 2);
+  assert.equal(writes, 0);
+  await page.unroute("**/api/vault");
+
+  // Reopen the current record and deliberately reapply the retained note.
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: t("Cancel") })
+    .click();
+  await edit(page, "Third studio");
+  await notes.fill(draft);
   await save(page);
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   const client = (await read()).clients[0];
   assert.equal(client.notes, "Edited in the first tab");
-  assert.equal(client.name, "Home");
+  assert.equal(client.name, "Third studio");
   assert.equal(current().revision, initial.revision + 3);
+  await checkProfileConflict(page, other, locale);
+  const profile = (await read()).businessProfile!;
+  assert.equal(profile.city, "Second city");
+  assert.equal(profile.paymentTermsDays, 28);
+  await checkQueuedEdit(page, other, locale, secret, current);
+  assert.equal((await read()).clients[0].name, "Fresh studio");
   await other.close();
   await checkWorkspaceRetry(page, locale);
 }

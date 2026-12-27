@@ -9,6 +9,7 @@
 import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { statementParty } from "@/lib/bank";
+import { unsupportedSale, unsupportedSettlement } from "@/lib/accounting/2026/eligibility";
 import {
   ArrowRight,
   CalendarDays,
@@ -484,13 +485,15 @@ type Group = keyof typeof reviewGroups;
 // Keep the original explanations and count every source only once. Resolve
 // explicit reporting limitations before suggesting a missing receipt as a fix.
 const separateReasons = new Set<Message>([
+  unsupportedSettlement,
   "No verified rules for this tax year.",
   "Check the tax treatment.",
   "Automatic reporting is unavailable for this currency or transaction. Record it here and report it separately.",
   "Foreign purchases are for reconciliation only. EUR valuations cannot enable reporting.",
-  "Automatic GBP reporting requires one VAT treatment on a regular VAT invoice settled in EUR.",
+  unsupportedSale,
   "Review the year-end allocation for recurring payments.",
   "Check advance payments separately.",
+  "Review invoice lines with different VAT timing separately.",
   "Check the reason for no VAT. Freiberio can’t complete tax review for imports or other special cases.",
   "Check the foreign VAT on the invoice. Freiberio can’t include purchases with foreign VAT in the tax preview.",
   "Check the reverse charge treatment. Freiberio can’t include domestic reverse charge purchases in the tax preview.",
@@ -808,7 +811,7 @@ export function Taxes({
           </>
         ) : (
           <>
-            {data.ledger.adjustments?.map((a) => (
+            {report.financialAdjustments.map((a) => (
               <WorkspaceLink
                 className="tax-notice"
                 key={a.id}

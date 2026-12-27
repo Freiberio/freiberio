@@ -9,6 +9,9 @@ import {
   currentConfirmation,
   expensePreview,
 } from "../accounting";
+import { supportsSettlement } from "../accounting/2026/currency";
+import { unsupportedSettlement } from "../accounting/2026/eligibility";
+import { invoiceTiming } from "../accounting/2026/sale-timing";
 import type { BankTransaction } from "../bank";
 import {
   draftOf,
@@ -43,6 +46,13 @@ export function confirmationRule(date: string) {
   const rules = rulesForDate(date);
   if (!rules) invalid("No verified rules for this tax year.");
   return rules.id;
+}
+
+/** Only a successful confirmation records this acknowledgement in the vault. */
+export function acknowledgeCashVat(ledger: Ledger, acknowledged?: true) {
+  if (!ledger.cashVatAcknowledged && !acknowledged)
+    invalid("Confirm that you use cash-based VAT accounting (Istversteuerung).");
+  ledger.cashVatAcknowledged = true;
 }
 
 /**
@@ -216,10 +226,21 @@ export function reviewSale(data: BankWorkspace, command: SaleReview) {
   // which VAT settings apply to a fee created during this review.
   if (command.payment)
     updateSalePayment(ledger, sale, payment, command.payment);
+  const books = finance(data);
+  const invoiceId = ledger.allocations.find(
+    (allocation) => allocation.paymentId === payment.id,
+  )!.target;
+  const invoice = books.invoices.find(
+    (candidate) => candidate.id === invoiceId,
+  )!;
+  const row = transactions.find((entry) => entry.id === match.bankId)!;
+  if (command.confirmed && !supportsSettlement(invoice.currency, row.currencyCode))
+    invalid(unsupportedSettlement);
+  if (command.confirmed && invoiceTiming(invoice) === "receipt")
+    acknowledgeCashVat(ledger, command.acknowledgeCashVat);
   if (command.correction) {
     // Only a pending match with no fee expense can be resolved in place.
     // Never replace an existing expense, payment, document or transfer.
-    const row = transactions.find((entry) => entry.id === match.bankId)!;
     if (
       sale.confirmed ||
       sale.feeExpense ||
@@ -228,13 +249,6 @@ export function reviewSale(data: BankWorkspace, command: SaleReview) {
       ledger.classifications.some((entry) => entry.conversionId === sale.id)
     )
       invalid("Reverse the bank conversion to change this fee or its payment.");
-    const books = finance(data);
-    const invoiceId = ledger.allocations.find(
-      (allocation) => allocation.paymentId === payment.id,
-    )!.target;
-    const invoice = books.invoices.find(
-      (candidate) => candidate.id === invoiceId,
-    )!;
     Object.assign(sale, command.correction);
     match.rate = sale.rate;
     sale.feeExpense = recordFee(

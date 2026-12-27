@@ -53,6 +53,32 @@ async function checkMixedPurchase(page: Page, locale: Locale) {
   await method.selectOption("linear");
   assert.equal(await years.inputValue(), "8");
   assert.equal(await source.inputValue(), "Example schedule");
+
+  const bill = drawer.getByLabel(t("Expense date"), { exact: true });
+  const acquired = second.getByLabel(t("Acquisition date"), { exact: true });
+  const originalDay = await bill.inputValue();
+  const acquiredDay = await acquired.inputValue();
+  await bill.fill(originalDay === "2026-12-19" ? "2026-12-18" : "2026-12-19");
+  assert.equal(await method.inputValue(), "linear");
+  assert.equal(await acquired.inputValue(), acquiredDay);
+  assert.equal(await years.inputValue(), "8");
+  assert.equal(await source.inputValue(), "Example schedule");
+  await bill.fill(originalDay);
+
+  const share = second.getByLabel(t("Professional use") + " %", { exact: true });
+  const warning = second.getByText(t(
+    "Your previous depreciation method is unavailable. Saving now will keep this asset under review.",
+  ));
+  await share.fill("50");
+  assert.equal(await method.inputValue(), "review");
+  assert.ok(await warning.isVisible());
+  assert.equal(await years.count(), 0);
+  assert.equal(await source.count(), 0);
+  await share.fill("100");
+  assert.equal(await warning.count(), 0);
+  assert.equal(await method.inputValue(), "linear");
+  assert.equal(await years.inputValue(), "8");
+  assert.equal(await source.inputValue(), "Example schedule");
   assert.equal(await first.locator(".asset-name").count(), 0);
 
   await second.getByRole("button", { name: t("Remove"), exact: true }).click();

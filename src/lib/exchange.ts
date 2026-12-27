@@ -1,7 +1,7 @@
 /**
  * @file Integer currency conversion and separate evidence for VAT and income
  * valuations. The bank settlement and reporting values can differ. See
- * docs/accounting.md#confirming-a-gbp-receipt-in-2026.
+ * docs/accounting.md#settlement-currencies-in-2026.
  */
 
 import { z } from "zod";
@@ -175,25 +175,26 @@ export type Rates = Record<string, string>;
 
 /**
  * These are review suggestions only. A saved valuation takes precedence. The
- * settlement rate values the full GBP receipt *before* any fee. It is not evidence of
+ * settlement rate values the full receipt *before* any fee. It is not evidence of
  * the receipt-day value if funds were converted later.
  */
 export function suggestedSaleRates(
-  rates: Rates, vatDay: string, paid: string, converted: string,
+  currency: CurrencyCode, rates: Rates, vatDay: string, paid: string, converted: string,
   rate: string, source: string,
 ): Valuation[] {
+  if (currency === "EUR") return [];
   const values: Valuation[] = [];
   const month = vatDay.slice(0, 7);
-  const official = rates[month + "-GBP"];
+  const official = rates[month + "-" + currency];
   if (vatDay && rateSchema.safeParse(official).success)
     values.push({
-      purpose: "vat", currency: "GBP", date: vatDay, rate: official,
+      purpose: "vat", currency, date: vatDay, rate: official,
       direction: "unitsPerEur", source: "BMF " + month,
     });
   if (paid && paid === converted && source.trim() && source.length <= 240 &&
       rateSchema.safeParse(rate).success)
     values.push({
-      purpose: "income", currency: "GBP", date: paid, rate,
+      purpose: "income", currency, date: paid, rate,
       direction: "eurPerUnit", source,
     });
   return values;

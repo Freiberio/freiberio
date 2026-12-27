@@ -13,7 +13,7 @@ months:
         serviceTo: Y-01-15
         issued: Y-01-16
         payments:
-          - { source: credit-1, paid: Y-01-20, vatDate: Y-01-15, rate: standard, net: 2000, vat: 380 }
+          - { source: credit-1, paid: Y-01-20, vatDate: Y-01-20, rate: standard, net: 2000, vat: 380 }
   # February
   - yearToDate: { income: 2380, expenses: 897.50, profit: 1482.50 }
     invoices: []
@@ -27,7 +27,7 @@ months:
         serviceTo: Y-03-15
         issued: Y-03-16
         payments:
-          - { source: credit-3, paid: Y-03-20, vatDate: Y-03-15, rate: standard, net: 3000, vat: 570 }
+          - { source: credit-3, paid: Y-03-20, vatDate: Y-03-20, rate: standard, net: 3000, vat: 570 }
   # April
   - yearToDate: { income: 7140, expenses: 2126.60, profit: 5013.40 }
     invoices:
@@ -38,7 +38,7 @@ months:
         serviceTo: Y-04-15
         issued: Y-04-16
         payments:
-          - { source: credit-4, paid: Y-04-20, vatDate: Y-04-15, rate: standard, net: 1000, vat: 190 }
+          - { source: credit-4, paid: Y-04-20, vatDate: Y-04-20, rate: standard, net: 1000, vat: 190 }
   # May
   - yearToDate: { income: 10234, expenses: 2340.80, profit: 7893.20 }
     invoices:
@@ -49,7 +49,7 @@ months:
         serviceTo: Y-05-15
         issued: Y-05-16
         payments:
-          - { source: credit-5, paid: Y-05-20, vatDate: Y-05-15, rate: standard, net: 2600, vat: 494 }
+          - { source: credit-5, paid: Y-05-20, vatDate: Y-05-20, rate: standard, net: 2600, vat: 494 }
   # June
   - yearToDate: { income: 10234, expenses: 2459.80, profit: 7774.20 }
     invoices: []
@@ -63,7 +63,7 @@ months:
         serviceTo: Y-07-15
         issued: Y-07-16
         payments:
-          - { source: credit-7, paid: Y-07-20, vatDate: Y-07-15, rate: standard, net: 4200, vat: 798 }
+          - { source: credit-7, paid: Y-07-20, vatDate: Y-07-20, rate: standard, net: 4200, vat: 798 }
   # August
   - yearToDate: { income: 15232, expenses: 4571.60, profit: 10660.40 }
     invoices: []
@@ -77,7 +77,7 @@ months:
         serviceTo: Y-09-15
         issued: Y-09-16
         payments:
-          - { source: credit-9, paid: Y-09-20, vatDate: Y-09-15, rate: standard, net: 2400, vat: 456 }
+          - { source: credit-9, paid: Y-09-20, vatDate: Y-09-20, rate: standard, net: 2400, vat: 456 }
   # October
   - yearToDate: { income: 18088, expenses: 5416, profit: 12672 }
     invoices: []

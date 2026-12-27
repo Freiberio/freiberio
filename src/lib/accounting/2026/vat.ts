@@ -1,5 +1,5 @@
 /**
- * @file DE-2026.2 purchase VAT timing. The editor and expense preview
+ * @file DE-2026.5 purchase VAT timing. The editor and expense preview
  * use the same supply and receipt dates, independently of payment dates.
  * See docs/accounting.md#vat-reporting-period.
  */

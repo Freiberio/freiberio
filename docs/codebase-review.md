@@ -1,6 +1,6 @@
 # Codebase review and follow-up priorities
 
-Reviewed 25–26 December 2026 against the development version with payload format 8 and tax rules DE-2026.2. The findings below describe the current behaviour. Proposed changes need their own decisions and tests. The [release plan](development-backlog.md#release-plan) tracks readiness for real data.
+Reviewed 25–27 December 2026 against the development version with payload format 8 and tax rules DE-2026.2 through DE-2026.5. Resolved findings retain the original failure and link to regression tests. Open findings still need decisions or evidence. The [release plan](development-backlog.md#release-plan) tracks readiness for real data.
 
 Record defects found during the refactoring here. The [complexity reduction plan](complexity-reduction-plan.md#after-p7--review-the-documented-bugs) schedules a review of open findings after P7. The priorities below describe the urgency of each finding independently of the refactoring phases.
 
@@ -10,48 +10,59 @@ Record defects found during the refactoring here. The [complexity reduction plan
 
 ### Confirmed lost edit in two tabs
 
-**Saving an old client form can silently undo a newer change.** Reproduced with two isolated browser tabs rendering [WorkspaceApp](../src/components/workspace-app.tsx), the actual [vault client](../src/lib/vault/client.ts) and an in-memory encrypted store that checks the expected revision. Routing and HTTP storage were simulated.
+**P0.1 · Fixed 26 December 2026.** In tab A, edit the notes for Home. Rename Home in B, then let A refresh its list. Previously, A could save the new notes **and restore the old name**. The revision was current but the dialog still held the earlier client.
 
-1. Open the same client in both tabs at revision 1. Edit the notes in tab A.
-2. Rename the client in tab B and save. Revision 2 contains the new name.
-3. Wait until tab A's client list shows the new name. The open form still contains the original name.
-4. Save the note in A. Revision 3 contains the new note **and the old name**. Both saves report success.
+[The two-tab test](../tests/browser/workspace-browser.ts) exercises two different conflicts with an intercepted encrypted store. An old envelope fails the server revision check. After a refresh, [checkForm](../src/lib/vault/form-conflicts.ts) rejects the stale record locally before a PUT. The form retains the note. Reopening the renamed client and reapplying the note saves both changes. There is no automatic merge.
 
-[ClientForm](../src/components/forms.tsx) submits every field from the older dialog. Refresh has already loaded revision 2, so the conditional write succeeds. [save-client](../src/lib/vault/workspace.ts) has no check against the client originally opened.
-
-**Regression coverage added 26 December 2026.** The [two-tab scenario](testing.md#workspace-screens) runs the app against an intercepted encrypted store. With the old snapshot, the first save gets a conflict and the notes stay open. After a second rename and background refresh, the list updates, the open form keeps its old name and submitting it overwrites the rename. Both outcomes were reproduced before and after the workspace split.
-
-**First follow-up** — Preserve both changes or surface an explicit conflict while retaining unsaved input. Update the [current behaviour assertion](../tests/browser/workspace-browser.ts) with the fix. Compare [draft version checks](../src/lib/vault/invoices.ts) and [transport conflicts](../tests/unit/vault-client.test.ts). Check project, profile and time forms for the same pattern.
+The same check protects project and time-entry edits, entry deletion, a running timer’s start and the selected business profile section. A confirmed section reload leaves other drafts intact. See [save order](architecture.md#refresh-and-save-order) and [guard tests](../tests/unit/form-conflicts.test.ts).
 
 ### Queued edits across a lock
 
-**A submitted edit can start after the workspace locks and reopens.** Reproduced during [P7](architecture.md#local-dispatch-decision) at `15741e3` on local DDEV. Two tabs shared one isolated Brave context so B’s lock signal reached A. The check used one fictional account and an in-memory encrypted store like the [timer browser fixture](../tests/browser/timer-browser.ts).
+**P0.2 · Fixed 26 December 2026.** During P7 at `15741e3`, a focus read in tab A was delayed while a rename waited behind it. Tab B locked both tabs. After A unlocked the same workspace, releasing the old read let the queued edit use the new session and advance the revision. A separate mocked 401 from an earlier read could lock the reopened workspace.
 
-1. Open Clients in both tabs at envelope revision 1. In A rename Home to Queued studio. Delay one focus-triggered `GET /api/vault` in A, allowing subsequent unlock requests through. Click **Save changes**. The edit waits behind the read.
-2. Lock the workspace from B. A returns to the unlock screen. Unlock A with the same key while the first read is still held. No PUT has been sent.
-3. Release the old read. The new session sends one PUT and displays Queued studio. The decrypted fixture contains the rename at revision 2.
+[The vault client](../src/lib/vault/client.ts) now binds work to the unlock generation at submission. [The browser scenario](../tests/browser/workspace-browser.ts) verifies zero PUTs from the queued rename and one from a new edit. [Transport tests](../tests/unit/vault-client.test.ts) cover delayed success and 401 responses, a command submitted while locked, an attachment and an encrypted export. A 401 for the active session still locks it.
 
-[writeLocal](../src/lib/vault/local.ts) copies the command before queuing. [workspaceRequest](../src/lib/vault/client.ts) calls `current()` and reads `generation` only when its turn starts. `stillOpen` rejects the old read, then the queued edit takes the reopened session.
+A lock cannot retract a PUT already sent. [Checking uncertain outcomes](#ownership-recovery-and-deployment) remains separate work.
 
-**Mocked client checks.** Keeping the vault locked returned 423 for both operations and sent no PUT. In a separate run, a delayed 401 from the old read locked the reopened session because `serverJson` calls `lockVault` before `refresh` can check the session. The 401 case has no browser reproduction.
+### Manual depreciation can be replaced
 
-**Follow-up** — Define whether a lock should cancel every operation that has yet to start. Prefer binding work to the submitting session and rejecting retired work before any upload or save. Check the effect of a late 401 separately. Extend [vault-client tests](../tests/unit/vault-client.test.ts) and the [workspace browser scenario](../tests/browser/workspace-browser.ts) with the held read, same-owner reopen and a fresh edit that must still succeed. Keep the [already sent PUT](#ownership-recovery-and-deployment) case separate.
+**P0.3 · Fixed 26 December 2026.** A one-day bill date correction used to change the [furniture example](accounting.md#assets-and-remaining-review-cases) from €10.42 to €100 in the first-year preview. The editor kept the acquisition date but reapplied the low-value suggestion and dropped the basis for the chosen useful life.
+
+[The editor](architecture.md#expense-editor) now retains a saved or manually chosen method when still applicable. If the method becomes unavailable it shows a warning and requires review. [Draft tests](../tests/unit/expense-draft.test.ts) cover the €800 boundary, split purchases, VAT and currency changes and saving and reopening through `bankWrite`. [The drawer test](../tests/browser/drawer-browser.ts) checks the correction and temporary loss of eligibility in both languages. Previously overwritten choices cannot be inferred from the current bill.
 
 ### Financial decisions
 
-1. **A December sale can be confirmed in Q1.** Start with `allocate(receivables([10000], [11900]), 0, 11900)` from [receivables](../tests/fixtures/receivables.ts). The service ends 1 December, issue is 2 December and payment is 10 December 2026. In Tax review open the €119 payment and select Q1 2026. [The period field](../src/components/vat-period-field.tsx) offers to return to the suggested Q4. **Complete tax review** still succeeds and saves 1 January as the period marker.
+1. **P0.4 · Fixed 27 December 2026.** A December sale could be confirmed in Q1 with no pending review. [Sales VAT timing](#vat-reporting-periods) now follows the applicable event. Conflicting saved decisions stay available for review.
 
-   [summary](../src/lib/accounting/reporting.ts) puts €100 at UStVA Kz 81 in Q1 and none there in Q4. EÜR retains the December payment. [taxOverview](../src/lib/tax-overview.ts) returns `incomplete: false`. [invoicePreview and directPreview](../src/lib/accounting/2026/income.ts) accept the selected date within the year. The GBP path restricts the month. [Period options](../src/lib/vat-period.ts) deliberately allow manual choices.
+2. **P0.5 · Fixed 27 December 2026.** Under DE-2026.3 a €119 invoice credited as $130.90 on 10 December at 1.10 USD/EUR with no fee could post €100 plus €19 without valuing the USD balance. The [regression test](../tests/unit/settlement-currencies.test.ts) reproduced this for all 16 non-EUR destinations. DE-2026.4 checks [both currencies](accounting.md#settlement-currencies-in-2026). That revision accepted only EUR and qualifying GBP invoices credited in EUR. The [payment drawer](../tests/browser/settlement-currencies-browser.ts) keeps the match and flags older decisions for separate reporting.
 
-   **Next** — Treat this as a possible missing check. Establish which exceptions require a reason or block confirmation. Test ordinary sales, overrides, changes of frequency and restored decisions against [VAT period](../tests/unit/vat-period.test.ts) and [overview cases](../tests/unit/tax-overview.test.ts). Preserve legitimate differences between payment and VAT dates.
+   **Currency stages 1 and 2 · 27 December 2026.** DE-2026.5 uses one full-conversion calculation for the 16 foreign invoice currencies settled in EUR. [Rate, precision and fee tests](../tests/unit/foreign-settlements.test.ts) cover monthly suggestions and daily evidence. A foreign bank credit still needs separate reporting.
 
-2. **Currency support depends on which side is foreign.** Reproduced with the same €119 invoice and a USD 130.90 credit on 10 December. Use [recordInvoiceReceipt](../src/lib/vault/bank-sales.ts) with a manual rate of 1.10 USD/EUR, same-day conversion and zero USD fee. Confirm for 2 December with no valuations. The EUR payment passes the ordinary sale checks, posts €100 plus €19 and leaves no pending review. [invoicePreview](../src/lib/accounting/2026/income.ts) selects the foreign path by payment currency. No separate foreign balance valuation follows from that confirmation.
+   **Still open** — Verify [retained foreign balances](development-backlog.md#deferred-work) before extending automatic reporting. Have a tax professional review the [2026 line choices](accounting.md#confirming-a-gbp-receipt-in-2026), timing, reverse charge, assets and year-end rent against original documents and forms.
 
-   **Next** — Decide what the preview can claim for each invoice and bank currency pair. Test both directions, retained foreign balances, fees and reversals alongside [sterling](../tests/unit/sterling.test.ts). Have a tax professional review the [2026 line choices](accounting.md#confirming-a-gbp-receipt-in-2026), timing, reverse charge, assets and year-end rent against original documents and forms.
+3. **P0.6 · Reviewed 27 December 2026.** The [adjustment tests](../tests/unit/invoice-adjustments.test.ts) trace a paid cancellation, a later partial refund, an address correction and a replacement across year end. A January correction used to be absent from the tax year selector if it was the year's only document. [taxOverview](../src/lib/tax-overview.ts) now includes that year without enabling a calculation.
 
-3. **Corrections lack a complete tax history.** [invoiceBalances](../src/lib/ledger.ts) can show credit after cancellation. [taxOverview](../src/lib/tax-overview.ts) treats any adjustment in the ledger as a reason for incompleteness, including an address correction, without narrowing by report year. The system has no filed snapshot or period lock. A live estimate can change after a correction or restore.
+   **P0.6a · Fixed 27 December 2026.** A street correction used to block the annual VAT balance. Among invoice adjustments, only cancellations and replacements now trigger that safeguard. [The adjustment tests](../tests/unit/invoice-adjustments.test.ts) also check that unrelated reviews stay open.
 
-   **Next** — Decide the effect of each adjustment on each return. Trace a paid cancellation, a later refund, an address correction and a replacement across a year boundary. Compare the original, correction and net amount per source. Extend [adjustment tests](../tests/unit/invoice-adjustments.test.ts) before the [submission work](accounting.md#period-locks-and-corrections).
+   **P0.6b · Fixed 27 December 2026.** The displayed credit used to ignore every repayment. [Refund matching](accounting.md#matching-a-customer-refund) now deducts explicitly linked EUR debits. The [regression cases](../tests/unit/invoice-refunds.test.ts) cover a zero balance, earlier and later receipts, overpayment, Undo and restore.
+
+   **Still open** — Unlinked refunds are absent from the credit calculation. Check the actual bank records before repaying a customer. The [worked example](accounting.md#what-changes-after-a-correction) preserves the original postings. Which return to correct, how much to adjust and how to preserve a [filed snapshot and locks](accounting.md#period-locks-and-corrections) still need review.
+
+#### VAT reporting periods
+
+**Original failure under DE-2026.2.** For a €119 domestic sale completed on 1 December, issued on 2 December and paid on 10 December 2026, the period selector could store 1 January. This moved €100 taxable base (Kz 81) and €19 VAT from Q4 to Q1. Annual Kz 177, EÜR and the empty review queue gave no indication of the error. A later frequency change could display that quarter marker as January.
+
+**DE-2026.3.** [Sales timing](../src/lib/accounting/2026/sale-timing.ts) and [ledger validation](../src/lib/ledger-validation.ts) enforce the [2026 policy](accounting.md#vat-reporting-period). Ordinary 19% and 7% payments use the original receipt day. Qualifying EU B2B services use completion in both EUR and GBP. Direct entries carry any corrected receipt day or required service day separately. Changing [filing frequency](accounting.md#dated-business-settings) leaves the ledger intact. Purchases keep their [own timing tests](../tests/unit/accounting.test.ts).
+
+**Settings regressions.** Saving a frequency and a tax number together on 1 January must keep both edits. If 2027 was already set to yearly, changing 2026 first to yearly and then to monthly must preserve the 2027 choice. [Profile history](../src/lib/profile-history.ts) keeps that boundary. The [history tests](../tests/unit/tax-history.test.ts) cover restore and backdated changes. The [settings browser test](../tests/browser/settings-history-browser.ts) also cancels a save and checks the untouched encrypted data.
+
+**Check older workspaces.** Restore accepts the old rule and date. The active preview excludes the whole sale if the recorded month conflicts or the required EU service date is absent. Inspect the original documents, correct the source if needed and explicitly reconfirm. The [regression cases](../tests/unit/sale-vat-period.test.ts) check the archived decision and surviving match. The [browser checks](../tests/browser/sale-vat-period-browser.ts) verify the stored result after decryption. For [direct income](../tests/browser/bank-categorisation-browser.ts) the expanded bank row must show the pending review even when the ledger retains a historical confirmation.
+
+**Limits.** The app cannot verify permission for cash VAT or detect an earlier receipt in an untracked account. Outstanding special sales can need reporting before receipt. A single payment with conflicting timing rules stays pending. Review these cases independently. Previously filed returns still need a separate [correction process](accounting.md#period-locks-and-corrections).
+
+#### Payment reversal history
+
+**P0.6 · Fixed 27 December 2026.** Reversing the first of two €9.99 payments cleared the second confirmation and its rule without preserving either. [Reversals and date edits](architecture.md#instalment-review-history) now archive each affected review before clearing it. The [rounding case](../tests/unit/bank-operations.test.ts) checks €1.59 becomes €1.60 VAT on reconfirmation. The [grouped case](../tests/unit/receivables.test.ts) checks the selected payment, later reviews, pending shares, restore and Undo.
 
 ### Ownership, recovery and deployment
 
@@ -67,32 +78,25 @@ Record defects found during the refactoring here. The [complexity reduction plan
 
 | Finding | Evidence and next check |
 | --- | --- |
-| **Reversals omit later review changes from history.** | In the [two-instalment scenario](../tests/unit/bank-operations.test.ts), reversing the first €9.99 payment clears the second payment’s confirmation and rule. [reverseInvoicePayment](../src/lib/vault/bank-sales.ts) archives the reversed payment but omits the previous review of the later instalment. By comparison, [reconcileInstalments](../src/lib/vault/bank-payments.ts) archives affected confirmations after a date change. Immediate Undo restores both payments. Decide whether reversal history should also record each affected review. |
 | **Clearing a missing classification reports success.** | Reproduced on 26 December 2026 through [bankWrite](../src/lib/vault/bank.ts). Send `classify` with `entry: null`, the current revision and a bank ID absent from the workspace. [classifyTransaction](../src/lib/vault/bank-classifications.ts) also accepts an existing row with no classification. Both return success and Undo, advance the revision and leave records and history unchanged. UI reachability is unverified. Decide whether a missing row should signal a conflict and whether a repeated clear should consume a revision. |
 | **Restored draft amounts can disagree with their own saved rate.** | Reproduced by changing only `unitRateMinor` from 6000 to 6001 on the first line of [exampleBackup](../tests/fixtures/workspace-backup.ts). [parseWorkspaceBackup](../src/lib/workspace-backup.ts) accepts 6002, while [lineAmount](../src/lib/invoices.ts) gives 6003 for 3,601 seconds. [checkDocument](../src/lib/invoice-issue.ts) checks issued lines more strictly. Define how to flag historical inconsistencies before editing or issuing. Cover [older drafts](../tests/unit/workspace-backup.test.ts) without silently repricing history. |
 | **A stopped timer can be too long to edit.** | Reproduced by starting 32 days back and stopping. [workspaceWrite](../src/lib/vault/workspace.ts) stores 2,764,800 seconds and the snapshot reopens. Changing only the description fails because [duration](../src/lib/validation.ts) caps manual entries and edits at 31 days. Separately, a two-hour manual entry ending one hour ahead adds 7,200 seconds to Reports and appears in the draft picker. [Home](../src/lib/vault/data.ts) shows zero ready and issue waits. Decide the long-timer policy and make the future-end distinction explicit in [workspace tests](../tests/unit/vault-data.test.ts). |
 | **A second year needs more than a rules table.** | [accounting.ts](../src/lib/accounting.ts) re-exports 2026 functions. [summary](../src/lib/accounting/reporting.ts) uses the reporting calculator for review when a year lacks a worksheet. [Taxes](../src/components/taxes.tsx) reads help and descriptions from `reportingRules`. [Exchange data](../src/lib/exchange.ts) fixes the URL, title and month keys to 2026. Test two years side by side, including old confirmations, January rent attributed to December, field help and missing rates. Follow [adding a tax year](accounting.md#adding-a-tax-year). |
 | **Capacity is unmeasured.** | [refresh](../src/lib/vault/client.ts) fetches a whole envelope even at an unchanged revision. The workspace polls every 30 seconds and [Home](../src/components/home-dashboard.tsx) has a 60-second refresh. A bank save clones and validates a graph, then serializes and encrypts it. The [64 MiB plaintext](../src/lib/workspace-backup.ts) and [90 MiB request](../src/lib/vault/format.ts) limits do not establish comfortable use. Measure bytes, peak memory and latency with the [planned stress data](tax-year-testing.md#planned-stress-tests) before changing persistence. |
 
-### Manual depreciation can be replaced
-
-Reproduced on 26 December 2026 with [a draft test](../tests/unit/expense-draft.test.ts) and the pre-refactor code. A €119 gross furniture purchase on 20 March 2026 with €19 input VAT, full business use and eight-year straight-line depreciation shows €10.42 for the first year. Change just the bill date to 21 March. [patchExpense](../src/lib/expense-draft.ts) keeps the asset acquisition date but reapplies the low-value asset suggestion, drops the recorded source and changes the estimate to €100. This is a draft preview. Saving and tax confirmation are separate decisions.
-
-**Follow-up** — Decide when to retain an explicit choice and when to ask for a new review. Check date, amount and VAT status edits on bills with several assets. Merely hiding a manual field by switching methods already preserves its value.
-
 ## P2 · Improve readability in small, tested steps
 
 Reviewed again on 26 December 2026. The [drawer decision table](testing.md#finance-drawer-decisions) and [module index](architecture.md#module-index) now separate preview rules from UI state and independent validation. Components call [typed local operations](../src/lib/vault/local.ts). The underlying dispatcher still uses JSON and local responses to preserve queue, CSV and error behaviour.
 
-**Remaining review points** include the size of [the bank chooser](../src/components/bank-tax.tsx), response types outside bank saves and [order-sensitive comparisons](architecture.md#comparing-saved-records). A reordered issue request can fail even with equivalent fields. Decide whether to accept that input separately from the rule protecting the order of issued invoice lines. The financial and stale-edit findings above remain open.
+**Remaining review points** include the size of [the bank chooser](../src/components/bank-tax.tsx), response types outside bank saves and [order-sensitive comparisons](architecture.md#comparing-saved-records). A reordered issue request can fail even with equivalent fields. Decide whether to accept that input separately from the rule protecting the order of issued invoice lines. The [financial decisions](#financial-decisions) remain open.
 
 ## P3 · Simplify the expense editor
 
-The [expense sections](architecture.md#expense-editor) share a single parent draft. [Draft and drawer checks](testing.md#reviewing-the-drawer-and-workspace) cover rounding, mixed VAT, evidence and temporary field visibility. The [manual depreciation finding](#manual-depreciation-can-be-replaced) remains open.
+The [expense sections](architecture.md#expense-editor) share a single parent draft. [Draft and drawer checks](testing.md#reviewing-the-drawer-and-workspace) cover rounding, mixed VAT, evidence and temporary field visibility. [P0.3](#manual-depreciation-can-be-replaced) covers manual depreciation choices.
 
 ## P4 · Break down the workspace application
 
-[WorkspaceApp](../src/components/workspace-app.tsx) routes the active screen and shares state across [the workspace components](architecture.md#workspace-screens). The [two-tab issue](#confirmed-lost-edit-in-two-tabs) remains open.
+[WorkspaceApp](../src/components/workspace-app.tsx) routes the active screen and shares state across [the workspace components](architecture.md#workspace-screens). The [two-tab regression](#confirmed-lost-edit-in-two-tabs) now covers the interval between a list refresh and a form submission.
 
 ### Tracker totals after midnight
 
@@ -102,7 +106,7 @@ Reproduced before and after the split with a simulated Berlin clock and fictiona
 
 ## P5 · Organise accounting calculations
 
-The [accounting modules](architecture.md#accounting-calculations) keep the same preview and reporting interfaces. The [financial decisions](#financial-decisions) and [manual depreciation issue](#manual-depreciation-can-be-replaced) remain open.
+The [accounting modules](architecture.md#accounting-calculations) keep the same preview and reporting interfaces. The [financial decisions](#financial-decisions) remain open. [P0.3](#manual-depreciation-can-be-replaced) changed how the editor retains decisions, leaving the calculation rules intact.
 
 ### Empty allocation input
 
@@ -120,7 +124,7 @@ The [finance previews](architecture.md#finance-previews) repeat some checks for 
 
 ## P7 · Review local dispatch
 
-The [architecture review](architecture.md#local-dispatch-decision) recommends retaining the dispatcher. Prioritise the [queued edit across a lock](#queued-edits-across-a-lock) independently of any interface changes.
+The [architecture review](architecture.md#local-dispatch-decision) recommends retaining the dispatcher. The [queue fix](#queued-edits-across-a-lock) preserves the local request interface.
 
 **The command and its files have different lifetimes.** In an in-memory check, [saveBankCommand](../src/lib/vault/local.ts) received a fictional expense and one PDF. Changing the supplier and emptying the same file array immediately after submission saved the original supplier with no attachment. The command had already been serialized. File staging read the array later. The [expense editor](../src/components/expenses/expense-evidence.tsx) replaces its array and [incoming payments](../src/components/incoming-payment.tsx) create a fresh one. No dropped attachment was reproduced through either UI. Before adding another caller, decide whether to copy the list on submission and cover that choice in [vault-client tests](../tests/unit/vault-client.test.ts).
 

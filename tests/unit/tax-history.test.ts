@@ -40,10 +40,10 @@ function books() {
   const b = categorisationWorkspace();
   const bankId = b.transactions!.find((r) => r.description === "Queue D")!.id;
   return writeData(b, "/api/bank", {
-    action: "classify", bankId, revision: b.ledger!.revision,
+    action: "classify", acknowledgeCashVat: true, bankId, revision: b.ledger!.revision,
     entry: {
       id: crypto.randomUUID(), bankId, status: "REGULAR", amount: 1190,
-      kind: "standard", reference: "Sale", vatDate: "2026-11-18",
+      kind: "standard", reference: "Sale", vatDate: "2026-12-16",
       vatMinor: 190, confirmed: true, rule: "client-supplied",
     },
   }).backup;
@@ -51,13 +51,16 @@ function books() {
 
 test("only the reviewed 2026 release is available, with inclusive calendar boundaries", () => {
   assert.deepEqual(supportedYears, [2026]);
-  assert.equal(rulesForYear(2026)?.id, "DE-2026.2");
-  assert.equal(rulesForDate("2026-01-01"), rulesById("DE-2026.2"));
-  assert.equal(rulesForDate("2026-12-31")?.id, "DE-2026.2");
+  assert.equal(rulesForYear(2026)?.id, "DE-2026.5");
+  assert.equal(rulesForDate("2026-01-01"), rulesById("DE-2026.5"));
+  assert.equal(rulesForDate("2026-12-31")?.id, "DE-2026.5");
   for (const date of ["2025-12-31", "2026-02-29", "2026-09-31", "2027-01-01", "2026-04", ""]) {
     assert.equal(rulesForDate(date), undefined);
   }
-  assert.equal(rulesById("DE-2026.3"), undefined);
+  assert.equal(rulesById("DE-2026.2")?.year, 2026);
+  assert.equal(rulesById("DE-2026.3")?.year, 2026);
+  assert.equal(rulesById("DE-2026.4")?.year, 2026);
+  assert.equal(rulesById("DE-2026.6"), undefined);
   assert.equal(inVatPeriod("2027-03-01", "Q1", 2026), false);
   assert.equal(inVatPeriod("2025-03-01", "03", 2026), false);
   const data = finance(books());
@@ -75,9 +78,9 @@ test("only the reviewed 2026 release is available, with inclusive calendar bound
 test("2026 reference books preserve exact fields, FX, bank fees, timing and rounded VAT after restore", () => {
   const source = parseWorkspaceBackup(JSON.parse(JSON.stringify(books())));
   const b = source.ledger!;
-  assert.ok(b.expenses.filter((e) => e.confirmed).every((e) => e.rule === "DE-2026.2"));
-  assert.equal(b.classifications[0].rule, "DE-2026.2");
-  assert.equal(b.conversions[0].rule, "DE-2026.2");
+  assert.ok(b.expenses.filter((e) => e.confirmed).every((e) => e.rule === "DE-2026.5"));
+  assert.equal(b.classifications[0].rule, "DE-2026.5");
+  assert.equal(b.conversions[0].rule, "DE-2026.5");
   const changed = taxChange(move(source, "2026-09-01", "Hamburg"), "2026-07-01", "SMALL_BUSINESS", "YEARLY");
   const restored = parseWorkspaceBackup(JSON.parse(JSON.stringify(changed)));
   assert.deepEqual(restored.invoices, source.invoices);
@@ -98,6 +101,22 @@ test("2026 reference books preserve exact fields, FX, bank fees, timing and roun
     assert.equal(taxOverview(data, "11", 2026).period?.collected, 0);
     assert.equal(taxOverview(data, "12", 2026).period?.collected, 190);
     assert.deepEqual(taxOverview(data, "01", 2026).annual, report.annual);
+  }
+});
+
+test("revisions 3 and 4 keep unaffected confirmations, source dates and the cash VAT acknowledgement", () => {
+  // JSON omits optional statement fields whose in-memory value is undefined.
+  const saved = parseWorkspaceBackup(JSON.parse(JSON.stringify(books())));
+  const expected = summary(finance(saved), "Q4");
+  const ledger = saved.ledger!;
+  for (const rule of ["DE-2026.3", "DE-2026.4"]) {
+    for (const record of [...ledger.expenses, ...ledger.conversions, ...ledger.classifications])
+      if (record.confirmed) record.rule = rule;
+    const restored = parseWorkspaceBackup(JSON.parse(JSON.stringify(saved)));
+    assert.deepEqual(restored, saved);
+    assert.deepEqual(summary(finance(restored), "Q4"), expected);
+    delete restored.ledger!.cashVatAcknowledged;
+    assert.throws(() => parseWorkspaceBackup(restored), /Check payment amounts/);
   }
 });
 
@@ -130,7 +149,7 @@ test("legacy unversioned sales and classifications stay readable without rewriti
     const entry = kind === "bank" ? updated.classifications[0] : updated.conversions[0];
     assert.equal(entry.confirmed, false);
     assert.equal(entry.rule, null);
-    assert.equal(JSON.parse(updated.history.at(-1)!.before).rule, "DE-2026.2");
+    assert.equal(JSON.parse(updated.history.at(-1)!.before).rule, "DE-2026.5");
   }
 });
 
@@ -199,7 +218,7 @@ test("other years can be recorded and reviewed without using 2026 confirmations 
 test("rent recognised in 2026 retains the January 2027 payment date on its contribution", () => {
   const data = finance(exampleBackup());
   const expense = newExpense("REGULAR", "2026-12-12", 32000);
-  Object.assign(expense, { supplier: "Office", confirmed: true, rule: "DE-2026.2" });
+  Object.assign(expense, { supplier: "Office", confirmed: true, rule: "DE-2026.5" });
   Object.assign(expense.items[0], { category: "homeRent", vat: "exempt", rentPeriod: "2026-12", rentDueDate: "2027-01-03" });
   data.ledger.expenses.push(expense);
   const paymentId = crypto.randomUUID();
@@ -208,6 +227,108 @@ test("rent recognised in 2026 retains the January 2027 payment date on its contr
   const result = summary(data, "", 2026);
   assert.deepEqual(result.fields.map((f) => [f.field, f.amount, f.contributions[0].date]), [[172, 32000, "2027-01-04"]]);
   assert.deepEqual(summary(data, "", 2027).fields, []);
+});
+
+test("first setup applies the frequency to the selected year or the current Berlin year", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2025-12-31T23:15:00Z") });
+  const prior = exampleBackup();
+  const profile = prior.businessProfile!;
+  Object.assign(profile, { vatStatus: "NOT_SET", vatFrequency: "NOT_SET", taxNumber: "", vatId: "" });
+  const first = {
+    section: "tax", annualFrequency: true,
+    fields: { vatStatus: "REGULAR", vatFrequency: "MONTHLY", taxNumber: "123/456/78901", vatId: "" },
+  };
+  const defaultYear = writeData(prior, path, first).backup.businessProfile!;
+  assert.equal(profileOn(defaultYear, "2025-12-31").vatFrequency, "NOT_SET");
+  assert.equal(profileOn(defaultYear, "2026-01-01").vatFrequency, "MONTHLY");
+  assert.equal(profileOn(defaultYear, "2026-01-01").vatStatus, "REGULAR");
+
+  const scheduled = writeData(prior, path, { ...first, effectiveFrom: "2027-01-01" }).backup.businessProfile!;
+  assert.equal(profileOn(scheduled, "2026-12-31").vatFrequency, "NOT_SET");
+  assert.equal(profileOn(scheduled, "2026-12-31").vatStatus, "NOT_SET");
+  assert.equal(profileOn(scheduled, "2027-01-01").vatFrequency, "MONTHLY");
+  assert.equal(profileOn(scheduled, "2027-01-01").vatStatus, "REGULAR");
+});
+
+test("switching between quarterly, monthly and yearly filing preserves approved amounts", () => {
+  const prior = books();
+  const quarterly = taxOverview(finance(prior), "Q4", 2026);
+  let current = prior;
+  for (const vatFrequency of ["MONTHLY", "YEARLY", "QUARTERLY"]) {
+    current = writeData(current, path, {
+      section: "tax", effectiveFrom: "2026-11-15", annualFrequency: true,
+      fields: { vatStatus: "REGULAR", vatFrequency, taxNumber: "123/456/78901", vatId: "" },
+    }).backup;
+    const data = finance(parseWorkspaceBackup(JSON.parse(JSON.stringify(current))));
+    assert.equal(taxSettingsOn(data, "2025-12-31").vatFrequency, "QUARTERLY");
+    assert.equal(taxSettingsOn(data, "2026-01-01").vatFrequency, vatFrequency);
+    assert.equal(taxSettingsOn(data, "2027-01-01").vatFrequency, vatFrequency);
+    const report = taxOverview(data, vatFrequency === "MONTHLY" ? "12" : "Q4", 2026);
+    assert.deepEqual(report.annual, quarterly.annual);
+    assert.deepEqual(report.income, quarterly.income);
+    assert.deepEqual(report.pending, quarterly.pending);
+    assert.deepEqual(report.period?.totals ?? null, vatFrequency === "YEARLY" ? null : quarterly.period!.totals);
+    assert.deepEqual(current.ledger, prior.ledger);
+  }
+});
+
+test("a temporary match with a scheduled frequency does not erase the later choice", () => {
+  const prior = taxChange(issuedWorkspace(), "2027-01-01", "REGULAR", "YEARLY");
+  const save = (data: WorkspaceBackup, vatFrequency: string) => writeData(data, path, {
+    section: "tax", effectiveFrom: "2026-03-01", annualFrequency: true,
+    fields: { vatStatus: "REGULAR", vatFrequency, taxNumber: "123/456/78901", vatId: "" },
+  }).backup;
+  // The chosen 2027 filing frequency now looks identical to an inherited default.
+  const same = parseWorkspaceBackup(JSON.parse(JSON.stringify(save(prior, "YEARLY"))));
+  const amended = save(same, "MONTHLY");
+  assert.equal(profileOn(amended.businessProfile!, "2026-12-31").vatFrequency, "MONTHLY");
+  assert.equal(profileOn(amended.businessProfile!, "2027-01-01").vatFrequency, "YEARLY");
+});
+
+test("a filing year carries through tax number changes and stops at the next frequency", () => {
+  const prior = issuedWorkspace();
+  const scheduled = taxChange(prior, "2028-01-01", "SMALL_BUSINESS", "YEARLY");
+  const middle = writeData(scheduled, path, {
+    section: "tax", effectiveFrom: "2026-04-01",
+    fields: {
+      vatStatus: "REGULAR", vatFrequency: "QUARTERLY", taxNumber: "123/456/11111", vatId: "",
+    },
+  }).backup;
+  const change = {
+    section: "tax", effectiveFrom: "2026-10-10", annualFrequency: true,
+    fields: {
+      vatStatus: "REGULAR", vatFrequency: "MONTHLY", taxNumber: "123/456/98765", vatId: "",
+    },
+  };
+  const saved = writeData(middle, path, change).backup;
+  const profile = parseWorkspaceBackup(JSON.parse(JSON.stringify(saved))).businessProfile!;
+  assert.equal(profileOn(profile, "2025-12-31").vatFrequency, "QUARTERLY");
+  for (const date of ["2026-01-01", "2026-04-01", "2026-10-10", "2027-12-31"])
+    assert.equal(profileOn(profile, date).vatFrequency, "MONTHLY");
+  assert.equal(profileOn(profile, "2026-03-31").taxNumber, "123/456/78901");
+  assert.equal(profileOn(profile, "2026-10-09").taxNumber, "123/456/11111");
+  assert.equal(profileOn(profile, "2026-10-10").taxNumber, "123/456/98765");
+  assert.equal(profileOn(profile, "2027-12-31").vatStatus, "REGULAR");
+  assert.equal(profileOn(profile, "2028-01-01").vatStatus, "SMALL_BUSINESS");
+  assert.equal(profileOn(profile, "2028-01-01").vatFrequency, "YEARLY");
+  assert.deepEqual(saved.invoices, prior.invoices);
+  // Selecting a non-current year in the form dates all edited fields on 1 January.
+  const january = writeData(prior, path, { ...change, effectiveFrom: "2027-01-01" }).backup;
+  const newYear = profileOn(january.businessProfile!, "2027-01-01");
+  assert.equal(newYear.vatFrequency, "MONTHLY");
+  assert.equal(newYear.taxNumber, "123/456/98765");
+  assert.equal(profileOn(january.businessProfile!, "2026-12-31").taxNumber, "123/456/78901");
+
+  const midyear = taxChange(prior, "2026-07-01", "REGULAR", "YEARLY");
+  assert.throws(() => writeData(midyear, path, change), /Use the exact date/);
+  const exact = writeData(midyear, path, { ...change, annualFrequency: false }).backup;
+  assert.equal(profileOn(exact.businessProfile!, "2026-10-09").vatFrequency, "YEARLY");
+  assert.equal(profileOn(exact.businessProfile!, "2026-10-10").vatFrequency, "MONTHLY");
+  // Correcting a mistaken midyear setting back to the original frequency
+  // removes the conflict and allows an annual change again.
+  const corrected = taxChange(midyear, "2026-07-01", "REGULAR", "QUARTERLY");
+  const annual = writeData(corrected, path, change).backup;
+  assert.equal(profileOn(annual.businessProfile!, "2026-07-01").vatFrequency, "MONTHLY");
 });
 
 test("profile changes are independent, can be inserted out of order, and never leak a scheduled change", async () => {

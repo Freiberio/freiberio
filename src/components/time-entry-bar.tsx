@@ -36,6 +36,7 @@ export function TimeEntryBar({
   onModeChange,
   running,
   runningSeconds,
+  saveError,
   busy,
   onSave,
 }: {
@@ -44,6 +45,7 @@ export function TimeEntryBar({
   onModeChange: (mode: TimeEntryMode) => void;
   running?: Entry | null;
   runningSeconds: number;
+  saveError: string;
   busy: boolean;
   onSave: (body: WorkspaceEdit) => Promise<boolean>;
 }) {
@@ -58,7 +60,11 @@ export function TimeEntryBar({
     end: "",
   });
   const [timerStart, setTimerStart] = useState<string | null>(null);
-  const [startOpen, setStartOpen] = useState(false);
+  // A refresh may replace or stop a running timer while this dialog is open.
+  // Never redirect a pending change to the next timer.
+  const [startEdit, setStartEdit] = useState<
+    { id: string; startedAt: string } | { id: null; startedAt: string | null } | null
+  >(null);
   const [dateOpen, setDateOpen] = useState(false);
   const [error, setError] = useState("");
   const customEndDate = useRef(false);
@@ -361,7 +367,13 @@ export function TimeEntryBar({
             className="entry-bar-started text-button"
             aria-label={t("Edit timer start")}
             disabled={busy}
-            onClick={() => setStartOpen(true)}
+            onClick={() =>
+              setStartEdit(
+                live
+                  ? { id: running.id, startedAt: running.startedAt }
+                  : { id: null, startedAt: timerStart },
+              )
+            }
           >
             {live || timerStart
               ? t("Start time: {time}", {
@@ -427,21 +439,26 @@ export function TimeEntryBar({
           </button>
         </div>
       </form>
-      {startOpen && (
+      {startEdit && (
         <TimerStartDialog
-          key={live ? running.id : "new"}
-          startedAt={live ? running.startedAt : timerStart}
-          running={live}
+          startedAt={startEdit.startedAt}
+          running={startEdit.id !== null}
+          saveError={saveError}
           busy={busy}
-          onClose={() => setStartOpen(false)}
+          onClose={() => setStartEdit(null)}
           onApply={async (startedAt) => {
-            if (live) {
+            if (startEdit.id !== null) {
               // Only a new timer offers the null “Use current time” choice.
-              if (!await onSave({ action: "set-start", id: running.id, startedAt: startedAt! })) return false;
+              if (!await onSave({
+                action: "set-start",
+                id: startEdit.id,
+                originalStart: startEdit.startedAt,
+                startedAt: startedAt!,
+              })) return false;
             } else {
               setTimerStart(startedAt);
             }
-            setStartOpen(false);
+            setStartEdit(null);
             return true;
           }}
         />

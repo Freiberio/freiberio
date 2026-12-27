@@ -158,9 +158,9 @@ export function verify(data: WorkspaceBackup, item: AnnualCase, change: Outcome)
   }
   assert.deepEqual(outstanding, change.outstanding);
   assert.deepEqual(credits, change.credits);
-  const small = new Set(item.expected.months.flatMap((m) =>
-    m.invoices.filter((bill) => bill.vatReason === "SMALL_BUSINESS").map((bill) => bill.invoice)));
-  const vatChecks = Object.keys(change.outstanding).filter((number) => !small.has(number));
+  const beforePayment = new Set(item.expected.months.flatMap((m) =>
+    m.invoices.filter((bill) => bill.vatReason && bill.vatReason !== "SMALL_BUSINESS").map((bill) => bill.invoice)));
+  const vatChecks = Object.keys(change.outstanding).filter((number) => beforePayment.has(number));
   assert.equal(report.invoiceChecks, vatChecks.length);
   for (const entry of change.settlements) {
     const bank = books.rows.find((row) => row.externalId === entry.source);
@@ -223,8 +223,14 @@ export function verify(data: WorkspaceBackup, item: AnnualCase, change: Outcome)
     assert.equal(actualCost, cost);
     assert.deepEqual(assetSchedule(asset, actualCost), schedule);
   }
-  const incomplete = vatChecks.length > 0 || change.unidentified.length > 0 || [change.pending, change.credits, change.unallocated]
-    .some((set) => Object.keys(set).length > 0);
+  // An unmatched January credit in the following year no longer has a
+  // December invoice warning hiding whether the right year is incomplete.
+  const unallocated = Object.keys(change.unallocated).some((source) => {
+    const row = change.rows.find((row) => row.reference === source);
+    return !row || row.date.startsWith(year + "-");
+  });
+  const incomplete = vatChecks.length > 0 || change.unidentified.length > 0 ||
+    unallocated || Object.keys(change.pending).length > 0 || Object.keys(change.credits).length > 0;
   const { checks, journal } = adjustedChecks(item, change);
   checks.checkYear(data, incomplete, change.newFrequency && {
     frequency: change.newFrequency, annual: change.annual,

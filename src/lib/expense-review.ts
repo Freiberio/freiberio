@@ -197,6 +197,11 @@ export function expenseReview(
 /** One calculation shared by the item, evidence, VAT and review sections. */
 export type ExpenseReviewResult = ReturnType<typeof expenseReview>;
 
+/** Draft-only choices must not affect dirty checks or enter a strict bank command. */
+function expenseRecords({ expense, assets, payments }: ExpenseDraft) {
+  return { expense, assets, payments };
+}
+
 /**
  * Navigation compares against the initial on-screen suggestions. Closing
  * without writing also requires the opening draft to match the stored one.
@@ -219,7 +224,8 @@ export function expenseChanges(
 ) {
   const dirty =
     (expenseDraft !== startingDraft &&
-      JSON.stringify(expenseDraft) !== JSON.stringify(startingDraft)) ||
+      JSON.stringify(expenseRecords(expenseDraft)) !==
+        JSON.stringify(expenseRecords(startingDraft))) ||
     pendingFiles ||
     checking;
   const unchanged =
@@ -249,7 +255,7 @@ export function expenseCommand(
     action: "expense",
     bankId,
     revision,
-    ...draft,
+    ...expenseRecords(draft),
     confirm: confirm ? "confirm" : stillConfirmed ? "keep" : "review",
     documents: [],
   };

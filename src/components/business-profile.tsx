@@ -28,45 +28,26 @@ import {
 } from "lucide-react";
 import type { BusinessProfile } from "@/lib/types";
 import {
-  rateInput,
+  sectionValues,
+  toDraft,
+  type ProfileDraft as Draft,
+} from "@/lib/profile-draft";
+import {
+  conflictMessage,
+  retryEditMessage,
+  staleProfileMessage,
+} from "@/lib/vault/format";
+import {
   vatStatusOptions,
   vatFrequencyOptions,
   type CurrencyCode,
 } from "@/lib/billing";
-import { hasSettings, profileOn, type DatedSection } from "@/lib/profile-history";
-import { berlinDay, defaultNumbering } from "@/lib/invoice-number";
+import { hasMidyearFrequency, hasSettings, profileOn, type DatedSection } from "@/lib/profile-history";
+import { berlinDay } from "@/lib/invoice-number";
 import { BusinessScope } from "./business-scope";
 import { InvoiceSettings } from "./invoice-settings";
 import { AddressFields } from "./billing-fields";
 import { SelectField } from "./select-field";
-
-type Draft = Omit<
-  BusinessProfile,
-  "defaultHourlyRateMinor" | "paymentTermsDays"
-> & {
-  countryCode: "DE";
-  defaultHourlyRate: string;
-  paymentTermsDays: string;
-};
-
-function toDraft(profile: BusinessProfile | null): Draft {
-  const { defaultHourlyRateMinor, ...values } = profile ?? emptyBusinessProfile;
-  return {
-    ...values,
-    numbering: values.numbering ?? defaultNumbering,
-    logo: values.logo ?? "",
-    countryCode: "DE",
-    defaultHourlyRate: rateInput(defaultHourlyRateMinor, values.currencyCode),
-    paymentTermsDays: String(values.paymentTermsDays),
-  };
-}
-
-/** Only fields owned by the selected section cross the local save boundary. */
-function sectionValues(draft: Draft, section: ProfileSection): Partial<Draft> {
-  return Object.fromEntries(
-    profileFieldNames(section).map((key) => [key, draft[key]]),
-  );
-}
 
 const sections = {
   details: {
@@ -118,13 +99,20 @@ function moveTabFocus(event: React.KeyboardEvent<HTMLElement>) {
   links[next].focus();
 }
 
-type Feedback = "saving" | "saved" | { error: string; field?: string };
+type Feedback =
+  | "saving"
+  | "loading"
+  | "saved"
+  | { error: string; field?: string; reload?: boolean };
 type SectionFeedback = Partial<Record<ProfileSection, Feedback>>;
 
 const ProfileContext = createContext<{
   draft: Draft;
-  profile: BusinessProfile;
+  profiles: Record<DatedSection, BusinessProfile>;
+  reload: (section: ProfileSection) => Promise<void>;
   dates: Record<DatedSection, string>;
+  exactTaxDate: boolean;
+  setExactTaxDate: (exact: boolean) => void;
   selectDate: (section: DatedSection, date: string) => void;
   dirtySections: ProfileSection[];
   feedback: SectionFeedback;
@@ -151,7 +139,13 @@ export function BusinessProfileForm({
   const { t, errorText } = useLanguage();
   const pathname = usePathname();
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [profile, setProfile] = useState(emptyBusinessProfile);
+  // Saving billing must not adopt a newer tax history under an open tax
+  // draft. Only an explicit load or save of a section advances its history.
+  const [profiles, setProfiles] = useState({
+    details: emptyBusinessProfile,
+    tax: emptyBusinessProfile,
+  });
+  const [exactTaxDate, setExactTaxDate] = useState(false);
   const [dates, setDates] = useState({ tax: "", details: "" });
   const [baseline, setBaseline] = useState(() => toDraft(null));
   const [error, setError] = useState("");
@@ -176,7 +170,7 @@ export function BusinessProfileForm({
         const body = await response.json();
         if (!response.ok) throw new Error(body.error);
         const current = body.profile ?? emptyBusinessProfile;
-        setProfile(current);
+        setProfiles({ details: current, tax: current });
         setDates({
           details: hasSettings(current, "details") ? berlinDay() : "",
           tax: hasSettings(current, "tax") ? berlinDay() : "",
@@ -228,13 +222,48 @@ export function BusinessProfileForm({
     setFeedback((previous) => ({ ...previous, [section]: undefined }));
     // Refresh untouched fields as of the selected date. Preserve any edits
     // already typed here, and all drafts on the other tabs.
-    const values = sectionValues(toDraft(profileOn(profile, date || berlinDay())), section);
+    const values = sectionValues(
+      toDraft(profileOn(profiles[section], date || berlinDay())),
+      section,
+    );
     setDraft((current) => {
       if (!current) return current;
       const untouched = profileFieldNames(section).filter((key) => current[key] === baseline[key]);
       return { ...current, ...Object.fromEntries(untouched.map((key) => [key, values[key]])) };
     });
     setBaseline((previous) => ({ ...previous, ...values }));
+  }
+
+  /** Replace one section after a successful save or an explicit reload. */
+  function acceptSection(section: ProfileSection, current: BusinessProfile) {
+    const dated = section === "details" || section === "tax";
+    const date = dated ? dates[section] || undefined : undefined;
+    if (dated) {
+      setProfiles((previous) => ({ ...previous, [section]: current }));
+      if (!date && hasSettings(current, section))
+        setDates((previous) => ({ ...previous, [section]: berlinDay() }));
+    }
+    const saved = sectionValues(toDraft(profileOn(current, date)), section);
+    setDraft((previous) => previous && { ...previous, ...saved });
+    setBaseline((previous) => ({ ...previous, ...saved }));
+    if (section === "billing") setCurrencyChanged(false);
+  }
+
+  /** A failed read or a cancelled confirmation must leave every draft intact. */
+  async function reload(section: ProfileSection) {
+    if (!window.confirm(t("Discard unsaved changes in this section and load the saved version?")))
+      return;
+    setFeedback((previous) => ({ ...previous, [section]: "loading" }));
+    try {
+      const response = await readLocal("business-profile");
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error);
+      acceptSection(section, body.profile ?? emptyBusinessProfile);
+      setFeedback((previous) => ({ ...previous, [section]: undefined }));
+    } catch (cause) {
+      const error = cause instanceof Error ? cause.message : "Could not load your profile.";
+      setFeedback((previous) => ({ ...previous, [section]: { error, reload: true } }));
+    }
   }
 
   /**
@@ -245,6 +274,7 @@ export function BusinessProfileForm({
     if (
       !draft ||
       feedback[section] === "saving" ||
+      feedback[section] === "loading" ||
       !dirtySections.includes(section)
     )
       return;
@@ -278,25 +308,50 @@ export function BusinessProfileForm({
       });
       return;
     }
+    const annualFrequency = section === "tax" && !exactTaxDate &&
+      draft.vatFrequency !== baseline.vatFrequency;
+    if (annualFrequency) {
+      const year = (effectiveFrom || berlinDay()).slice(0, 4);
+      if (hasMidyearFrequency(profiles.tax, year)) {
+        report({ error: "This year already has a frequency change. Use the exact date to edit it." });
+        return;
+      }
+      if (!window.confirm(t("Change VAT frequency from January {year}? Earlier years and recorded payment dates stay unchanged.", { year })))
+        return;
+    }
     report("saving");
     try {
       const response = await writeLocal("business-profile", {
-        section, fields, effectiveFrom,
+        section,
+        fields,
+        effectiveFrom,
+        original: sectionValues(baseline, section),
+        ...(annualFrequency && {
+          annualFrequency: true,
+          originalTaxHistory: profiles.tax.history?.tax,
+        }),
       });
       if (response.status === 401) {
         window.location.assign("/signin");
         return;
       }
       const body = await response.json();
-      if (!response.ok)
-        throw new Error(body.error || "Could not save your profile.");
-      setProfile(body.profile);
-      if ((section === "tax" || section === "details") && !effectiveFrom)
-        setDates((previous) => ({ ...previous, [section]: berlinDay() }));
-      const saved = sectionValues(toDraft(profileOn(body.profile, effectiveFrom)), section);
-      setDraft((current) => current && { ...current, ...saved });
-      setBaseline((current) => ({ ...current, ...saved }));
-      if (section === "billing") setCurrencyChanged(false);
+      if (response.status === 409 && body.error === conflictMessage) {
+        // Let the next attempt compare sections against a fresh snapshot.
+        // Loading the page again would throw away drafts in every section.
+        const latest = await readLocal("business-profile");
+        if (!latest.ok) throw new Error((await latest.json()).error);
+        report({ error: retryEditMessage });
+        return;
+      }
+      if (!response.ok) {
+        report({
+          error: body.error || "Could not save your profile.",
+          reload: body.error === staleProfileMessage,
+        });
+        return;
+      }
+      acceptSection(section, body.profile);
       report("saved");
       onSaved();
     } catch (e) {
@@ -357,8 +412,11 @@ export function BusinessProfileForm({
       <ProfileContext.Provider
         value={{
           draft,
-          profile,
+          profiles,
+          reload,
           dates,
+          exactTaxDate,
+          setExactTaxDate,
           selectDate,
           dirtySections,
           feedback,
@@ -374,29 +432,67 @@ export function BusinessProfileForm({
 }
 
 /**
- * Allow a blank start date for initial settings. Require an effective date when
- * changing an already configured section.
+ * Frequency changes normally begin in January. Keep exact dates available for
+ * mid-year changes, business details and editing specific saved versions.
  */
 function ProfileDates({ section }: { section: DatedSection }) {
   const { t, formatDay } = useLanguage();
-  const { profile, dates, selectDate } = useContext(ProfileContext)!;
+  const { profiles, dates, selectDate, exactTaxDate, setExactTaxDate } = useContext(ProfileContext)!;
+  const profile = profiles[section];
   const versions = profile.history?.[section];
   const date = dates[section];
   const configured = hasSettings(profile, section);
   const today = berlinDay();
+  const year = (date || today).slice(0, 4);
+  const annual = section === "tax" && !exactTaxDate;
+  const currentYear = today.slice(0, 4);
+  const years = [...new Set([
+    year, currentYear, String(Number(currentYear) - 1), String(Number(currentYear) + 1),
+    ...(versions ?? []).flatMap((version) => version.from ? [version.from.slice(0, 4)] : []),
+  ])].sort();
   return (
     <div className="profile-dates">
-      <label>
+      {annual && (
+        <label>
+          {t("Tax year")}
+          <select value={year} onChange={(event) => {
+            const next = event.target.value;
+            selectDate(section, next === currentYear ? today : next + "-01-01");
+          }}>
+            {years.map((value) => <option key={value}>{value}</option>)}
+          </select>
+        </label>
+      )}
+      {!annual && <label>
         {t("Effective from")}
         <input type="date" name="effectiveFrom" value={date} required={configured}
           onChange={(event) => selectDate(section, event.target.value)} />
-      </label>
+      </label>}
+      {section === "tax" && (
+        <button type="button" className="expense-link"
+          onClick={() => {
+            setExactTaxDate(annual);
+            if (!annual) selectDate("tax", year === currentYear ? today : year + "-01-01");
+          }}>
+          {t(annual ? "Use an exact date" : "Use tax year")}
+        </button>
+      )}
       <p className="field-note">
-        {!configured && !date
+        {annual && (
+          <>
+            {hasMidyearFrequency(profile, year)
+              ? t("This year already has a frequency change. Use the exact date to edit it.")
+              : t("Filing frequency applies from January {year} until changed.", { year })}{" "}
+            {date
+              ? t("Other tax details apply from {date}.", { date: formatDay(date) })
+              : t("Other tax details apply to all dates.")}
+          </>
+        )}
+        {!annual && (!configured && !date
           ? t("Leave blank to use these settings for all dates.")
-          : t("Changes apply from this date until the next saved change. Saved transactions and issued invoices stay as they are.")}
+          : t("Changes apply from this date until the next saved change. Saved transactions and issued invoices stay as they are."))}
       </p>
-      {date && date !== today && (
+      {!annual && date && date !== today && (
         <p className="field-note">
           {t("Showing settings for {date}.", { date: formatDay(date) })}{" "}
           <button type="button" className="expense-link" onClick={() => selectDate(section, today)}>
@@ -412,7 +508,10 @@ function ProfileDates({ section }: { section: DatedSection }) {
               <li key={from ?? "baseline"}>
                 {from ? (
                   <button type="button" className="expense-link"
-                    onClick={() => selectDate(section, from)}>
+                    onClick={() => {
+                      if (section === "tax") setExactTaxDate(true);
+                      selectDate(section, from);
+                    }}>
                     {formatDay(from)}
                   </button>
                 ) : <span>{t("Before the first change")}</span>}
@@ -463,7 +562,8 @@ export function BusinessProfileFields({
   if (!sameOwner) return null;
   if (!context) throw new Error("ProfileProvider is missing.");
   const { draft, save, currencyChanged, dirtySections, change: edit } = context;
-  const busy = feedback === "saving";
+  const busy = feedback === "saving" || feedback === "loading";
+  const progress = feedback === "loading" ? t("Loading…") : t("Saving…");
   const dirty = dirtySections.includes(section);
   function change<K extends keyof Draft>(key: K, value: Draft[K]) {
     edit(section, key, value);
@@ -499,6 +599,11 @@ export function BusinessProfileFields({
       {issue && (
         <div className="error-message" role="alert" tabIndex={-1}>
           {errorText(issue.error)}
+          {issue.reload && (
+            <button type="button" className="button secondary" onClick={() => void context.reload(section)}>
+              {t("Reload this section")}
+            </button>
+          )}
         </div>
       )}
       <fieldset className="profile-card" disabled={busy}>
@@ -614,6 +719,12 @@ export function BusinessProfileFields({
                 "Choose your VAT status. You set the VAT treatment separately on each invoice.",
               )}
             </p>
+            {draft.vatStatus === "REGULAR" && (
+              <div className="field-note">
+                <strong>{t("Cash-based VAT accounting (Istversteuerung)")}</strong>{" "}
+                {t("Freiberio uses the original payment date for ordinary taxable sales. Check that your business may use Istversteuerung.")}
+              </div>
+            )}
             <label>
               {t("VAT frequency")}
               <SelectField
@@ -662,7 +773,7 @@ export function BusinessProfileFields({
       <footer className="profile-actions">
         <span role="status">
           {busy ? (
-            t("Saving…")
+            progress
           ) : feedback === "saved" ? (
             <>
               <Check size={16} aria-hidden="true" />
@@ -673,7 +784,7 @@ export function BusinessProfileFields({
           ) : null}
         </span>
         <button className="button primary" disabled={busy || !dirty}>
-          {busy ? t("Saving…") : t(sections[section].save)}
+          {busy ? progress : t(sections[section].save)}
         </button>
       </footer>
     </form>

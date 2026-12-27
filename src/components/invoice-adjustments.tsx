@@ -1,6 +1,7 @@
 /**
  * @file Correction, cancellation and replacement controls for a frozen invoice.
  * src/lib/invoice-adjustment.ts builds a linked document from the adjustment history.
+ * The remaining customer credit includes only explicitly matched refunds.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -14,6 +15,42 @@ import { WorkspaceLink, useUnsavedChanges } from "./navigation";
 import { Dialog, DiscardChanges, DrawerActions, exitDrawer } from "./dialog";
 
 type RecordView = { invoice: DraftInvoice; context: ReviewContext };
+
+/** Keep linked debits visible after the final refund brings the credit to zero. */
+function CustomerCredit({ invoice, context }: RecordView) {
+  const { t, formatRate, formatDay } = useLanguage();
+  const { finance } = context;
+  const money = (amount: number) => formatRate(amount, invoice.currencyCode);
+  const refunds = finance?.ledger.classifications.filter((entry) => entry.refundInvoiceId === invoice.id) ?? [];
+  const rows = new Map(finance?.rows.map((row) => [row.id, row]));
+  return (
+    <div className="finance-item">
+      {refunds.length > 0 && (
+        <>
+          <strong>{t("Linked refunds")}</strong>
+          {refunds.map((entry) => {
+            const row = rows.get(entry.bankId)!;
+            return (
+              <p key={entry.id}>
+                {formatDay(row.date)} · {row.description} · {money(entry.amount)}
+              </p>
+            );
+          })}
+        </>
+      )}
+      <p>
+        {t(invoice.credit ? "Review for refund or reassignment" : "Remaining credit")} · {money(invoice.credit ?? 0)}
+      </p>
+      {!!invoice.credit && (
+        <small className="posting-warning">
+          {t(invoice.currencyCode === "EUR"
+            ? "Only linked refunds are deducted. Check your bank records before issuing a refund."
+            : "Previous refunds are not deducted from this amount. Check your bank records before issuing a refund.")}
+        </small>
+      )}
+    </div>
+  );
+}
 
 /**
  * Keep the existing history available for download while preparing the next change in
@@ -180,10 +217,8 @@ export function InvoiceAdjustments({
           </div>
         </details>
       )}
-      {!!invoice.credit && (
-        <p>
-          {t("Review for refund or reassignment")} · {amount(invoice.credit)}
-        </p>
+      {invoice.cancelled && !!invoice.received && (
+        <CustomerCredit invoice={invoice} context={context} />
       )}
       {history.map((a) => (
         <a key={a.id} href={"#adjust-" + a.id}>

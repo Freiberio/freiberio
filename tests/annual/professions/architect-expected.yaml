@@ -2,7 +2,7 @@
 # See docs/tax-year-testing.md for assumptions and pending independent review.
 profile: architect
 
-# Each invoice is paid in full. VAT uses the last service date.
+# Each invoice is paid in full. VAT follows each payment under Istversteuerung.
 # EÜR uses the bank dates. Year-to-date expenses include only paid advances.
 months:
   - yearToDate: { income: 1190, expenses: 119, profit: 1071 }
@@ -13,7 +13,7 @@ months:
         serviceTo: Y-01-12
         issued: Y-01-14
         payments:
-          - { source: sale-1, paid: Y-01-20, net: 1000, vat: 190, vatDate: Y-01-12 }
+          - { source: sale-1, paid: Y-01-20, net: 1000, vat: 190, vatDate: Y-01-20 }
   - yearToDate: { income: 2380, expenses: 238, profit: 2142 }
     invoices:
       - invoice: INV-Y-0002
@@ -22,7 +22,7 @@ months:
         serviceTo: Y-02-12
         issued: Y-02-14
         payments:
-          - { source: sale-2, paid: Y-02-20, net: 1000, vat: 190, vatDate: Y-02-12 }
+          - { source: sale-2, paid: Y-02-20, net: 1000, vat: 190, vatDate: Y-02-20 }
   - yearToDate: { income: 3570, expenses: 357, profit: 3213 }
     invoices:
       - invoice: INV-Y-0003
@@ -31,7 +31,7 @@ months:
         serviceTo: Y-03-12
         issued: Y-03-14
         payments:
-          - { source: sale-3, paid: Y-03-20, net: 1000, vat: 190, vatDate: Y-03-12 }
+          - { source: sale-3, paid: Y-03-20, net: 1000, vat: 190, vatDate: Y-03-20 }
   - yearToDate: { income: 5950, expenses: 989, profit: 4961 }
     invoices:
       - invoice: INV-Y-0004
@@ -40,7 +40,7 @@ months:
         serviceTo: Y-04-12
         issued: Y-04-14
         payments:
-          - { source: sale-4, paid: Y-04-20, net: 2000, vat: 380, vatDate: Y-04-12 }
+          - { source: sale-4, paid: Y-04-20, net: 2000, vat: 380, vatDate: Y-04-20 }
   - yearToDate: { income: 8330, expenses: 1108, profit: 7222 }
     invoices:
       - invoice: INV-Y-0005
@@ -49,7 +49,7 @@ months:
         serviceTo: Y-05-12
         issued: Y-05-14
         payments:
-          - { source: sale-5, paid: Y-05-20, net: 2000, vat: 380, vatDate: Y-05-12 }
+          - { source: sale-5, paid: Y-05-20, net: 2000, vat: 380, vatDate: Y-05-20 }
   - yearToDate: { income: 10710, expenses: 1227, profit: 9483 }
     invoices:
       - invoice: INV-Y-0006
@@ -58,7 +58,7 @@ months:
         serviceTo: Y-06-12
         issued: Y-06-14
         payments:
-          - { source: sale-6, paid: Y-06-20, net: 2000, vat: 380, vatDate: Y-06-12 }
+          - { source: sale-6, paid: Y-06-20, net: 2000, vat: 380, vatDate: Y-06-20 }
   - yearToDate: { income: 12495, expenses: 2429, profit: 10066 }
     invoices:
       - invoice: INV-Y-0007
@@ -67,7 +67,7 @@ months:
         serviceTo: Y-07-12
         issued: Y-07-14
         payments:
-          - { source: sale-7, paid: Y-07-20, net: 1500, vat: 285, vatDate: Y-07-12 }
+          - { source: sale-7, paid: Y-07-20, net: 1500, vat: 285, vatDate: Y-07-20 }
   - yearToDate: { income: 14280, expenses: 2548, profit: 11732 }
     invoices:
       - invoice: INV-Y-0008
@@ -76,7 +76,7 @@ months:
         serviceTo: Y-08-12
         issued: Y-08-14
         payments:
-          - { source: sale-8, paid: Y-08-20, net: 1500, vat: 285, vatDate: Y-08-12 }
+          - { source: sale-8, paid: Y-08-20, net: 1500, vat: 285, vatDate: Y-08-20 }
   - yearToDate: { income: 16065, expenses: 2667, profit: 13398 }
     invoices:
       - invoice: INV-Y-0009
@@ -85,7 +85,7 @@ months:
         serviceTo: Y-09-12
         issued: Y-09-14
         payments:
-          - { source: sale-9, paid: Y-09-20, net: 1500, vat: 285, vatDate: Y-09-12 }
+          - { source: sale-9, paid: Y-09-20, net: 1500, vat: 285, vatDate: Y-09-20 }
   - yearToDate: { income: 19040, expenses: 3584, profit: 15456 }
     invoices:
       - invoice: INV-Y-0010
@@ -94,7 +94,7 @@ months:
         serviceTo: Y-10-12
         issued: Y-10-14
         payments:
-          - { source: sale-10, paid: Y-10-20, net: 2500, vat: 475, vatDate: Y-10-12 }
+          - { source: sale-10, paid: Y-10-20, net: 2500, vat: 475, vatDate: Y-10-20 }
   - yearToDate: { income: 22015, expenses: 3703, profit: 18312 }
     invoices:
       - invoice: INV-Y-0011
@@ -103,7 +103,7 @@ months:
         serviceTo: Y-11-12
         issued: Y-11-14
         payments:
-          - { source: sale-11, paid: Y-11-20, net: 2500, vat: 475, vatDate: Y-11-12 }
+          - { source: sale-11, paid: Y-11-20, net: 2500, vat: 475, vatDate: Y-11-20 }
   - yearToDate: { income: 24990, expenses: 3822, profit: 21168 }
     invoices:
       - invoice: INV-Y-0012
@@ -112,7 +112,7 @@ months:
         serviceTo: Y-12-12
         issued: Y-12-14
         payments:
-          - { source: sale-12, paid: Y-12-20, net: 2500, vat: 475, vatDate: Y-12-12 }
+          - { source: sale-12, paid: Y-12-20, net: 2500, vat: 475, vatDate: Y-12-20 }
 
 # Each deduction names its expected EÜR field independently of the expense category.
 purchases:

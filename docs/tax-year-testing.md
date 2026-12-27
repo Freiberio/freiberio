@@ -1,6 +1,6 @@
 # Full-year tax regression tests
 
-Eleven fictional practices cover `DE-2026.2`. Each has one reusable calendar and a separate journal of expected amounts. [Year files](#reuse-across-years) supply the inputs and independently reviewed differences for each release. Independent review of the arithmetic and professional review of the assumptions remain open. See the [release plan](development-backlog.md#release-plan) and [tax-year checklist](accounting.md#adding-a-tax-year).
+Eleven fictional practices cover `DE-2026.5`. Each has one reusable calendar and a separate journal of expected amounts. [Year files](#reuse-across-years) supply the inputs and independently reviewed differences for each release. Independent review of the arithmetic and professional review of the assumptions remain open. See the [release plan](development-backlog.md#release-plan) and [tax-year checklist](accounting.md#adding-a-tax-year).
 
 | Practice template | Inputs | Expected results | VAT periods |
 | --- | --- | --- | --- |
@@ -53,7 +53,7 @@ Base years contribute their confirmed ledger items after the financial and resto
 
 1. Place `<profile>.yaml` and `<profile>-expected.yaml` together in [tests/annual/professions](../tests/annual/professions/). Use the same `profile` in both files and give the calendar English and German display titles. The [loader](../tests/annual/suite.ts) finds the pair for every enabled year. Add the profile to `requiredProfiles` to guard against deletion of both files. Use the [relative dates and field names](#reuse-across-years) below. The architect's `variants` are optional for other profiles.
 2. Enter each client's project and record work, draft and issue events in order. Finish one project's invoice before starting another. Repeat for as many invoices as needed. For a late payment, use the number of the previously issued invoice. Split receipts have distinct bank references. Keep one `close-month` per month, include `restore-backup` in June and December and finish with `review-year` in the following January.
-3. Group the journal's `months` by issue month. Each month has a cumulative EÜR `yearToDate` and an `invoices` list. Under each invoice record all its `payments`, even those received later. Enter each payment's net amount, VAT, bank date (`paid`) and independently chosen `vatDate`. The default rate comes from the year's test reference. Use `rate: reduced` for a reduced-rate sale. For an invoice without German VAT specify `vatReason` on the expected invoice and `rate: 0` on each payment. Supply `periods` for Q1 through Q4 or quoted month identifiers `"01"` through `"12"`, plus annual VAT and EÜR fields and totals.
+3. Group the journal's `months` by issue month. Each month has a cumulative EÜR `yearToDate` and an `invoices` list. Under each invoice record all its `payments`, even those received later. Enter each payment's net amount, VAT, bank date (`paid`) and independently checked `vatDate`. Under DE-2026.5 use the original receipt day for domestic cash VAT and the service end for qualifying EU B2B services. Check both dates against the documents. The default rate comes from the year's test reference. Use `rate: reduced` for a reduced-rate sale. For an invoice without German VAT specify `vatReason` on the expected invoice and `rate: 0` on each payment. Supply `periods` for Q1 through Q4 or quoted month identifiers `"01"` through `"12"`, plus annual VAT and EÜR fields and totals.
 4. Run `npm run test:annual` and `npm run test:annual:browser`. The latter runs every pair in both languages by default. To watch one practice, use `npm run test:annual:show -- --profile=consulting-engineer --locale=en`.
 
 For a mixed client list, set `vatReason` on each applicable `draft-invoice`. The [translator](#translator-in-2026) supplies both `business.vatId` and the Austrian client's `vatId`. For one treatment across the practice, set `business.invoiceVatReason` as in the [GBP case](#web-developer-in-2026). The [domestic interpreter](#interpreter-in-2026) uses `small_business`, yearly settings, `SMALL_BUSINESS`, `annualReview: null` and `vatDate: null`. The journal records `periods: {}` and `annual: null` to distinguish an unavailable worksheet from a zero balance.
@@ -257,7 +257,7 @@ Include negative cases alongside successful years. Test incomplete evidence, uns
 
 ## Annual edge cases
 
-The [edge suite](../tests/annual/edge-cases/) runs 34 variants of nine practices in memory for each enabled year. Each variant starts with a fresh copy of the profession's calendar and journal for that year. The original simulation and the other variants stay unchanged. Only DE-2026.2 is enabled. The arithmetic and assumptions still need independent review. The [baseline browser simulations](testing.md#accounting-regression-coverage) continue to run in both languages.
+The [edge suite](../tests/annual/edge-cases/) runs 34 variants of nine practices in memory for each enabled year. Each variant starts with a fresh copy of the profession's calendar and journal for that year. The original simulation and the other variants stay unchanged. Only DE-2026.5 is enabled. The arithmetic and assumptions still need independent review. The [baseline browser simulations](testing.md#accounting-regression-coverage) continue to run in both languages.
 
 ```sh
 npm run test:annual:edge
@@ -276,7 +276,7 @@ The three filters work independently and together. An empty selection fails. `np
 | Year end | January overpayment of a December invoice, [recurring rent](../tests/annual/edge-cases/tax-adviser-expected.yaml) paid in two years, December VAT debit and refund awaiting review. Check that the unsupported year has no totals. | Two adjacent years with verified rules. Definitive allocation of unresolved tax office movements. |
 | Imports | [Architect](../tests/annual/edge-cases/architect.yaml) repeats a CSV, mixes reordered duplicates with a new payment and reimports after recovery. The [engineer](../tests/annual/edge-cases/consulting-engineer.yaml) imports identical debits without IDs on two accounts. Overlap counts preserve the second identical taxi trip. Reject changed descriptions under a reused ID and exercise both manual choices for ambiguous rows. | With no ID, a changed description can still appear as a fresh row. Review before classification. |
 | Corrections and expenses | Reverse the first instalment, check the later review, rematch and reconfirm. Record a later invoice receipt without moving the payment. Remove an additional deduction restriction and keep the 60% business share. Check split expenses, late proof, reversing one mixed-use debit, a corrected receipt date and a historical correction after recovery. | Corrections to filed returns and their audit history. |
-| Income | [Journalist](../tests/annual/edge-cases/journalist-expected.yaml) records an external invoice and direct receipt on the same day at different rates. Replace one invoice in a grouped payment. Cancel a paid invoice and record a separate refund debit. With a €100 overpayment, the €40 partial refund requires review. Reversal reopens the €5,355 invoice. | Applying customer credits and resolving refunds. The [adjustment warning](accounting.md#issued-documents-and-receipts) still withholds the balance. |
+| Income | [Journalist](../tests/annual/edge-cases/journalist-expected.yaml) records an external invoice and direct receipt on the same day at different rates. [Lawyer](../tests/annual/edge-cases/lawyer.yaml) replaces one invoice in a grouped payment. [Architect](../tests/annual/edge-cases/architect.yaml) cancels a paid invoice and records an unlinked refund. [Consulting engineer](../tests/annual/edge-cases/consulting-engineer.yaml) records a €100 overpayment and a €40 partial refund that requires review. Reversal reopens the €5,355 invoice. | Add a linked partial refund to the annual scenarios. [Unit tests](../tests/unit/invoice-refunds.test.ts) and [browser checks](../tests/browser/core-browser.ts) already cover matching. The [cancellation](accounting.md#what-changes-after-a-correction) still withholds the annual VAT balance. |
 | GBP | [Patent attorney](../tests/annual/edge-cases/patent-attorney-expected.yaml) separates receipt, conversion and VAT dates, corrects a missing valuation, realises a loss and retains a separate charge. Reversing a conversion removes its fee. A partial allocation fails. The [web developer](../tests/annual/edge-cases/web-developer-expected.yaml) matches £2,000 to a €2,320 January credit. The unknown payment year blocks tax confirmation and the original December fee is absent. | Grouped foreign settlements, other currencies and two enabled years. |
 | VAT status | [Interpreter](../tests/annual/edge-cases/interpreter-expected.yaml) records and corrects a backdated July settings change. Empty VAT worksheets differ from unavailable worksheets. The transition scenario preserves a 30 June small-business receipt and rejects that treatment on 1 July. An open June invoice retains its small-business treatment when paid in July. | Eligibility for a scheme change and exempt professional services. |
 | Assets | [Artist](../tests/annual/edge-cases/artist-expected.yaml) changes acquisition month, checks the schedule to zero in 2032 and verifies mixed use blocks confirmation. A December acquisition spreads €3,600 over 84 months, starting at €42.86 and ending at zero. January disposal proceeds stay under review in January alone. | Processing an actual disposal and posting future depreciation. Projections enable no additional tax year. |
@@ -409,16 +409,22 @@ professions:
     - path: [activities, {action: receive-payment, reference: sale-2}, at]
       value: Y-02-19 09:00
       reason: The fictional statement credits the second invoice on 19 February.
+    - path: [activities, {action: confirm-sale, at: "Y-02-22 10:00"}, vatDate]
+      value: Y-02-19
+      reason: This ordinary domestic sale uses the actual receipt day.
 ```
 
-In the corresponding `<year>-expected.yaml`, record the independently checked EÜR source date. The journal's VAT date remains 12 February and totals are unchanged.
+In the corresponding `<year>-expected.yaml`, record both independently checked dates. February totals are unchanged.
 
 ```yaml
 professions:
   architect:
     - path: [months, 1, invoices, {invoice: INV-Y-0002}, payments, {source: sale-2}, paid]
       value: Y-02-19
-      reason: The EÜR entry follows the bank credit. VAT still follows the service date.
+      reason: The EÜR entry follows the bank credit.
+    - path: [months, 1, invoices, {invoice: INV-Y-0002}, payments, {source: sale-2}, vatDate]
+      value: Y-02-19
+      reason: The cash VAT date follows the original receipt.
 ```
 
 Use `edges` in either year file for a change specific to one variant. For example, the engineer's first gross credit is at `[cases, uneven-instalments, credits, inspection-5a]` in the edge inputs. Its VAT share is at `[cases, uneven-instalments, payments, inspection-5a, vat]` in the edge journal.

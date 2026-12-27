@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import type { Page, Locator } from "playwright-core";
 import { type Locale, type Message, translator } from "../../src/lib/i18n";
+import { formatVatPeriod } from "../../src/lib/vat-period";
 import { formatRate } from "../../src/lib/billing";
 import { bankBalances, draftOf, progress } from "../../src/lib/ledger";
 import { summary } from "../../src/lib/accounting";
@@ -158,6 +159,7 @@ export async function checkCategorisation(
     assert.equal(await tax.count(), 0);
     await incomeType.selectOption("standard");
     await modal.getByLabel(t("Document reference")).fill("TEST-REF-01");
+    await modal.locator(".cash-vat input").check();
     await screenshot("income-direct");
     await save("Complete tax review");
     assert.equal((await snapshot()).ledger!.classifications.find((c) => c.bankId === initial.transactions![5].id)?.vatMinor, 9025);
@@ -217,7 +219,7 @@ export async function checkCategorisation(
     assert.equal(await tax.count(), 0);
     await modal.getByRole("combobox", { name: t("Invoice currency"), exact: true }).selectOption("GBP");
     await amount.fill("500.50");
-    await modal.getByLabel(t("Payment date") + " · GBP").fill(initial.transactions![5].date);
+    await modal.getByLabel(t("Original payment received") + " · GBP").fill(initial.transactions![5].date);
     const feeChoice = modal.getByRole("combobox", { name: t("Conversion fee"), exact: true });
     const feeAmount = modal.getByLabel(t("Fee amount"), { exact: true });
     const incoming = button("Record invoice and payment");
@@ -383,7 +385,7 @@ export async function checkCategorisation(
       await modal.getByLabel(t("Conversion date"), { exact: true }).fill(date);
       await advanced.click();
       await modal.locator(".payment-details > summary").click();
-      await modal.getByLabel(t("Payment date"), { exact: true }).fill(date);
+      await modal.getByLabel(t("Original payment received"), { exact: true }).fill(date);
       await modal.locator(".payment-details > summary").click();
     };
     await draftDates("2026-12-28");
@@ -482,42 +484,60 @@ export async function checkCategorisation(
   // BANK_TEST_VAT=1 BANK_TEST_MATRIX=1 covers all four profile settings.
   if (process.env.BANK_TEST_VAT) {
     const frequency = initial.businessProfile!.vatFrequency;
-    const [expected, other] = frequency === "YEARLY" ? ["2026", "2025"]
-      : frequency === "QUARTERLY" ? ["2026-Q4", "2026-Q3"] : ["2026-12", "2026-11"];
+    const expected = (day: string) => formatVatPeriod(day, frequency, locale === "de" ? "de-DE" : "en-GB");
     if (narrow) await page.evaluate(() => document.documentElement.style.fontSize = "125%");
     await action("Sale", "Record business income");
     await withoutInvoice();
     const control = modal.getByRole("combobox", { name: t("VAT reporting period"), exact: true });
-    assert.equal(await control.inputValue(), expected);
-    if (frequency === "MONTHLY")
-      assert.equal(await control.locator("option:checked").innerText(), "Dezember 2026");
-    assert.equal(await modal.getByText(t("Showing months until you set your VAT frequency in Business profile.")).count(),
+    assert.equal(await control.count(), 0);
+    const date = modal.getByLabel(t("Original payment received"), { exact: true });
+    const display = modal.locator(".sale-vat-period strong");
+    assert.equal(await date.inputValue(), "2026-12-10");
+    assert.equal(await display.innerText(), expected("2026-12-10"));
+    assert.equal(await modal.getByText(t("Check your VAT filing frequency in Tax details.")).count(),
       frequency === "NOT_SET" ? 1 : 0);
-    await control.scrollIntoViewIfNeeded();
+    await date.fill("2026-09-30");
     await fits();
-    await modal.getByRole("button", {
-      name: t("Explain {term}", { term: t("VAT reporting period") }),
-    }).click();
-    await modal.locator(".term-definition:popover-open").waitFor();
-    await page.keyboard.press("Escape");
-    await control.selectOption(other);
-    const category = incomeType;
-    await category.selectOption("reduced");
-    assert.equal(await control.inputValue(), other);
-    await category.selectOption("standard");
-    assert.equal(await control.inputValue(), other);
-    await modal.locator(".vat-period-field .expense-link").click();
-    assert.equal(await control.inputValue(), expected);
+    await incomeType.selectOption("reduced");
+    assert.equal(await display.innerText(), expected("2026-09-30"));
+    await incomeType.selectOption("eu");
+    const service = modal.getByLabel(t("EU service completed"), { exact: true });
+    assert.equal(await service.inputValue(), "");
+    assert.equal(await button("Complete tax review").count(), 0);
+    await service.fill("2026-06-11");
+    assert.equal(await display.innerText(), expected("2026-06-11"));
+    await incomeType.selectOption("standard");
+    assert.equal(await date.inputValue(), "2026-09-30");
     await modal.getByLabel(t("VAT"), { exact: true }).clear();
     await save("Save for review");
     const sale = (await snapshot()).ledger!.classifications.find((c) => c.bankId === initial.transactions![5].id);
-    assert.equal(sale?.vatDate, "2026-12-10");
+    assert.equal(sale?.vatDate, "2026-09-30");
+    assert.equal(sale?.receivedOn, "2026-09-30");
+    assert.equal(sale?.serviceDate, undefined);
     await action("Sale", "Edit classification");
-    assert.equal(await control.inputValue(), expected);
-    await control.selectOption(other);
-    await control.selectOption(expected);
+    assert.equal(await date.inputValue(), "2026-09-30");
     await button("Cancel").click();
     await modal.waitFor({ state: "hidden" });
+
+    // A prior confirmation with the wrong month must appear as pending in
+    // both the bank row and its expanded details. Opening it makes no edit.
+    const old = row("Queue D");
+    const toggle = old.locator(".bank-party");
+    await press(toggle);
+    assert.equal(await old.locator(".bank-share small").innerText(), t("Awaiting tax review"));
+    await press(toggle);
+    await action("Queue D", "Edit classification");
+    assert.equal(await date.inputValue(), "2026-12-16");
+    assert.equal(await control.count(), 0);
+    assert.equal(await modal.locator(".sale-vat-period .posting-warning").count(), 1);
+    assert.equal(await button("Complete tax review").count(), 0);
+    await modal.getByLabel(t("I use cash-based VAT accounting (Istversteuerung) for these sales.")).check();
+    await save("Complete tax review");
+    const corrected = (await snapshot()).ledger!;
+    const record = corrected.classifications.find((entry) => entry.reference === "Service D")!;
+    assert.equal(record.rule, "DE-2026.5");
+    assert.equal(record.vatDate, "2026-12-16");
+    assert.equal(JSON.parse(corrected.history.at(-1)!.before).vatDate, "2026-01-01");
     return;
   }
   const original = await totals();
@@ -790,7 +810,8 @@ export async function checkCategorisation(
   };
   assert.equal(await vat.inputValue(), locale === "de" ? "90,25" : "90.25");
   await modal.getByLabel(t("Document reference")).fill("DEMO-2026-003");
-  assert.equal(await modal.getByRole("combobox", { name: t("VAT reporting period"), exact: true }).inputValue(), "2026-Q4");
+  assert.equal(await modal.getByRole("combobox", { name: t("VAT reporting period"), exact: true }).count(), 0);
+  await modal.locator(".cash-vat input").check();
   await vat.fill("90.25");
   assert.ok(await button("Complete tax review").isEnabled());
   await vat.selectText();
@@ -815,6 +836,7 @@ export async function checkCategorisation(
   assert.equal(await vat.inputValue(), locale === "de" ? "0,00" : "0.00");
   await vat.fill("90,25.00");
   await vat.fill("90,25");
+  await modal.locator(".cash-vat input").check();
   await save("Complete tax review");
   assert.equal((await sale())!.vatMinor, 9025);
   assert.equal((await sale())!.vatDate, "2026-12-10");
@@ -965,7 +987,7 @@ export async function checkCategorisation(
   assert.deepEqual(await snapshot(), beforeSale);
   await action("Example FX", "Edit payment details");
   await modal.locator(".payment-details > summary").click();
-  await modal.getByLabel(t("Payment date"), { exact: true }).fill("2026-12-06");
+  await modal.getByLabel(t("Original payment received"), { exact: true }).fill("2026-12-06");
   await save("Save for review");
   assert.equal((await snapshot()).ledger!.conversions[0].confirmed, false);
   await undo();
@@ -990,7 +1012,7 @@ export async function checkCategorisation(
   await modal
     .getByLabel(t("Issued invoice"))
     .selectOption(initial.invoices[0].id);
-  await modal.getByLabel(t("Payment date") + " · GBP").fill("2026-12-05");
+  await modal.getByLabel(t("Original payment received") + " · GBP").fill("2026-12-05");
   await modal.getByRole("combobox", { name: t("Conversion fee"), exact: true }).selectOption("known");
   await modal.getByLabel(t("Fee amount"), { exact: true }).fill("5");
   await button("Match invoice").click();

@@ -89,7 +89,9 @@ async function installSteps(page: Page, locale: Locale, { scenario, expected }: 
     const id = periods.find((p) => p.end === end)!.id;
     const advance = expected.periods[id];
     assert.equal(await period.inputValue(), id);
+    // Unpaid ordinary sales do not make a cash VAT worksheet incomplete.
     const open = months.slice(0, end).some((m) => m.invoices.some((i) =>
+      i.vatReason && i.vatReason !== "SMALL_BUSINESS" &&
       i.payments.some((p) => Number(p.paid.slice(5, 7)) > end)));
     assert.equal(await page.getByText(t("Totals are incomplete."), { exact: true }).count(), Number(open));
     await figure(advance.net < 0 ? "VAT refundable" : "VAT payable", Math.abs(advance.net));

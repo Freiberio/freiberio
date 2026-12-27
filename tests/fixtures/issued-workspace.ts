@@ -6,12 +6,13 @@
 import { exampleBackup } from "./workspace-backup";
 import { initialReview, prepareDocument } from "../../src/lib/invoice-issue";
 import { parseWorkspaceBackup } from "../../src/lib/workspace-backup";
+import type { CurrencyCode } from "../../src/lib/billing";
 import type { DraftInvoice } from "../../src/lib/invoices";
 
 /**
  * Stable fictional 2026 snapshots so the tests never depend on today's issue date.
  */
-export function issuedWorkspace(currencies: ("EUR" | "GBP")[] = ["GBP"]) {
+export function issuedWorkspace(currencies: CurrencyCode[] = ["GBP"]) {
   const b = exampleBackup();
   const profile = b.businessProfile!;
   profile.taxNumber = "123/456/78901";

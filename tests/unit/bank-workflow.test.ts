@@ -94,7 +94,7 @@ test("suggesting the booking month leaves direct income clean and caps personal 
     );
   assert.equal(review(7000).entry.vatDate, row.date);
   assert.equal(review(7000).edited, false);
-  assert.equal(review(7000, "standard", "2026-11-30").edited, true);
+  assert.equal(review(7000, "standard", "2026-11-30").edited, false);
   assert.equal(review(7000, "personal").valid, true);
   assert.equal(review(7001, "personal").valid, false);
 });
@@ -380,7 +380,7 @@ test("an earlier proposed instalment uses its new rounding position without chan
   assert.notDeepEqual(preview, at(298));
   assert.deepEqual(ledger, before);
   assert.equal(
-    bankWrite(snapshot, command(true)).backup.ledger!.allocations[0].paymentId,
+    bankWrite(snapshot, command(true, true)).backup.ledger!.allocations[0].paymentId,
     payment.id,
   );
 });

@@ -45,7 +45,7 @@ const payment = (b: WorkspaceBackup, index = 0) => ({
 });
 
 const review = (b: WorkspaceBackup) => ({
-  action: "reviewSale", revision: b.ledger!.revision,
+  action: "reviewSale", acknowledgeCashVat: true, revision: b.ledger!.revision,
   id: b.ledger!.conversions[0].id, vatDate: day, confirmed: true, valuations: [],
 });
 

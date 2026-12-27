@@ -12,6 +12,7 @@ import {
   supported,
   type TaxReview,
 } from "./accounting";
+import { invoiceTiming } from "./accounting/2026/sale-timing";
 import { invoicePath } from "./routes";
 import { parseInteractiveAmount } from "./bank";
 import { invoiceBalances, type Finance } from "./ledger";
@@ -21,14 +22,15 @@ import { reportingRules, supportedYears } from "./tax-rules";
 export type TaxFields = ReturnType<typeof summary>["fields"];
 
 /**
- * Find outstanding regular-VAT invoices with a supported issue or service date. A
- * partial payment can leave an invoice on this list.
+ * Ordinary cash VAT is assessed per receipt. Only special treatments can
+ * still need review of an unpaid balance before a payment is linked.
  */
 export function invoiceChecks(data: Finance) {
   const { balance } = invoiceBalances(data.ledger);
   return data.invoices.filter(
     (invoice) =>
       invoice.status === "REGULAR" &&
+      invoiceTiming(invoice) !== "receipt" &&
       (supported(invoice.date) || supported(invoice.serviceDate)) &&
       balance(invoice.id, invoice.total).outstanding > 0,
   );
@@ -87,6 +89,10 @@ export function taxOverview(data: Finance, period: string, year: number = report
   for (const row of data.rows) years.add(Number(row.date.slice(0, 4)));
   for (const invoice of data.invoices)
     years.add(Number(invoice.date.slice(0, 4)));
+  // A correction can be the only document in a later year. Make that
+  // year selectable without assigning the correction to a tax period.
+  for (const adjustment of data.ledger.adjustments ?? [])
+    years.add(Number(adjustment.date.slice(0, 4)));
 
   const income = fields.filter((field) => field.form === "EÜR");
   const advances = fields.filter((field) => field.form === "UStVA");
@@ -121,12 +127,15 @@ export function taxOverview(data: Finance, period: string, year: number = report
           (expense.vatDate ?? expense.date).startsWith(year + "-") &&
           expense.items.some((item) => isReverse(item.vat)),
       ));
-  // Adjustments have no per-return tax calculation yet. Even an address
-  // correction currently blocks the final balance across all years while
-  // leaving the confirmed contributions available for inspection.
+  // A details document changes only the buyer's street. Cancellations and
+  // replacements still need a separate decision about the affected returns,
+  // even when a bank debit accounts for the entire customer credit.
+  const financialAdjustments = (data.ledger.adjustments ?? []).filter(
+    (adjustment) => adjustment.kind !== "details",
+  );
   const incomplete =
     !calculator ||
-    !!data.ledger.adjustments?.length ||
+    financialAdjustments.length > 0 ||
     unmatchedSales ||
     toClassify.some((row) => row.date.startsWith(year + "-")) ||
     pending.some((review) => review.years.includes(year));
@@ -135,6 +144,7 @@ export function taxOverview(data: Finance, period: string, year: number = report
     years: [...years].sort((a, b) => b - a),
     pending,
     toClassify,
+    financialAdjustments,
     incomplete,
     invoiceChecks: checks.length,
     invoiceHref: invoiceCheckPath(checks),

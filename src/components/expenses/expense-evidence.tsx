@@ -229,7 +229,7 @@ export function ExpenseEvidence({
           {t("Conversion fee in EUR")} · {formatRate(feeValue, "EUR")}
           <small>
             {t(
-              "Freiberio subtracts the bank credit from the amount before fees. Check the original GBP fee and its VAT treatment on your conversion statement.",
+              "Freiberio subtracts the bank credit from the amount before fees. Check the original fee and its VAT treatment on your conversion statement.",
             )}
           </small>
         </div>

@@ -8,7 +8,7 @@ cases:
         # Withhold the €2,246.40 receipt and €2,341.46 VAT base. The confirmed €9.36 fee survives.
         exclude: [remittance-1]
         pending:
-          remittance-1: Enter the GBP receipt rate and source for the payment date under EÜR valuation.
+          remittance-1: Enter the exchange rate and source for the payment date under EÜR valuation.
         rejected: Check payment amounts, document links and classifications.
         income: { income: 23568.30, expenses: 3590.35, profit: 19977.95 }
         periods:

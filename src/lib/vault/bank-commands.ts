@@ -92,6 +92,7 @@ export const bankCommandSchema = z.discriminatedUnion("action", [
   }),
   z.strictObject({
     action: z.literal("classify"),
+    acknowledgeCashVat: z.literal(true).optional(),
     bankId: id,
     entry: classificationSchema.nullable(),
     revision,
@@ -144,6 +145,7 @@ export const bankCommandSchema = z.discriminatedUnion("action", [
   }),
   z.strictObject({
     action: z.literal("reviewSale"),
+    acknowledgeCashVat: z.literal(true).optional(),
     oneOff: z.literal(true).optional(),
     correction: z.strictObject({
       fee: z.int().nonnegative().nullable(),

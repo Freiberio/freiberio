@@ -5,6 +5,8 @@
  */
 
 import { invoicePreview, nearBoundary } from "./accounting";
+import { requiresDailyVatRate, supportsSettlement } from "./accounting/2026/currency";
+import { invoiceTiming, invoiceVatDate, matchesVatDate } from "./accounting/2026/sale-timing";
 import type { BankTransaction } from "./bank";
 import { suggestedSaleRates, type Rates, type Valuation } from "./exchange";
 import {
@@ -64,9 +66,12 @@ export function reviewSettlement(
     !!details.date && !!current.source.trim() && conversionDate >= details.date;
   const pendingFee = current.fee === null;
   const vatApplies = invoice.status === "REGULAR";
-  const sterling = invoice.currency === "GBP" && row.currencyCode === "EUR";
-  const canValue = !pendingFee && validFee && validDates;
-  const suggest = sterling && vatApplies && canValue;
+  const supportedPair = supportsSettlement(invoice.currency, row.currencyCode);
+  const foreignSettlement = supportedPair && invoice.currency !== "EUR";
+  const dailyVat = foreignSettlement && requiresDailyVatRate(invoice.currency);
+  const canValue = supportedPair && (!foreignSettlement || vatApplies) &&
+    !pendingFee && validFee && validDates;
+  const suggest = foreignSettlement && canValue;
   return {
     row,
     invoice,
@@ -81,7 +86,9 @@ export function reviewSettlement(
     validFee,
     validDates,
     pendingFee,
-    sterling,
+    supportedPair,
+    foreignSettlement,
+    dailyVat,
     vatApplies,
     canValue,
     suggest,
@@ -115,16 +122,22 @@ export function saleReview(
     correction,
     conversionDate,
     pendingFee,
-    sterling,
-    vatApplies,
+    supportedPair,
+    foreignSettlement,
     canValue,
     suggest,
   } = settlement;
-  const vatDate = selectedDate ?? (vatApplies ? invoice.serviceDate : null);
-  const suggestions = suggest
+  const timing = invoiceTiming(invoice);
+  // A correction to settlement evidence must not assign a tax date to a
+  // sale that cannot be reported here. Retain any historical date as saved.
+  const vatDate = supportedPair
+    ? invoiceVatDate(timing, invoice.serviceDate, details.date, selectedDate)
+    : conversion.vatDate;
+  const suggestions = suggest && vatDate
     ? suggestedSaleRates(
-        rates,
-        vatDate!,
+        invoice.currency,
+        settlement.dailyVat ? {} : rates,
+        vatDate,
         details.date,
         conversionDate,
         current.rate,
@@ -145,8 +158,8 @@ export function saleReview(
     ),
   ];
   const boundary =
-    sterling &&
-    vatApplies &&
+    foreignSettlement &&
+    settlement.vatApplies &&
     (nearBoundary(details.date) || nearBoundary(conversionDate));
   const nonRecurring = boundary && oneOff ? true : undefined;
 
@@ -169,33 +182,40 @@ export function saleReview(
       vatDate,
       valuations,
       oneOff: nonRecurring,
-      fxReviewed: sterling,
+      fxReviewed: foreignSettlement,
     },
     row.currencyCode,
     invoiceBalances(ordered).before(payment.id),
   );
-  const eligible = canValue && !preview.reason && (!sterling || reviewed);
+  const eligible = canValue && !preview.reason && (!foreignSettlement || reviewed);
   const edits =
     !!nonRecurring !== !!conversion.oneOff ||
     !!correction ||
-    selectedDate !== conversion.vatDate ||
+    (timing === "manual" && selectedDate !== conversion.vatDate) ||
     JSON.stringify(explicit) !== JSON.stringify(conversion.valuations) ||
     details.date !== payment.date ||
     conversionDate !== conversion.date ||
     details.source !== conversion.source;
   const changed = edits || reviewed !== !!conversion.fxReviewed;
+  // A legacy decision can be pending without the user having edited the form.
+  // Offer confirmation immediately, but never dirty the drawer just by opening it.
+  const preserved = supportedPair && conversion.confirmed && !changed && timing !== "mixed" &&
+    (timing !== "receipt" && timing !== "service" ||
+      (!!vatDate && matchesVatDate(conversion, vatDate)));
 
   function command(
     confirmed: boolean,
+    acknowledgeCashVat = false,
   ): Extract<BankRequest, { action: "reviewSale" }> {
     return {
       action: "reviewSale",
+      ...(confirmed && timing === "receipt" && acknowledgeCashVat ? { acknowledgeCashVat: true } : {}),
       payment: { ...details, conversionDate },
       correction,
       oneOff: nonRecurring,
       revision: ledger.revision,
       id: conversion.id,
-      ...(sterling ? { fxReviewed: reviewed } : {}),
+      ...(foreignSettlement ? { fxReviewed: reviewed } : {}),
       confirmed,
       vatDate,
       valuations: confirmed ? valuations : explicit,
@@ -203,6 +223,7 @@ export function saleReview(
   }
 
   return {
+    timing,
     vatDate,
     suggestions,
     explicit,
@@ -212,6 +233,7 @@ export function saleReview(
     eligible,
     edits,
     changed,
+    preserved,
     command,
   };
 }

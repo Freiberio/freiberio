@@ -36,7 +36,7 @@ activities:
   - { at: Y-01-21 08:00, action: import-statement }
   - { at: Y-01-21 08:15, action: confirm-expenses }
   - { at: Y-01-21 09:00, action: match-payment, reference: credit-1 }
-  - { at: Y-01-21 09:15, action: confirm-sale, reference: credit-1, vatDate: Y-01-15 }
+  - { at: Y-01-21 09:15, action: confirm-sale, reference: credit-1, vatDate: Y-01-20 }
   - { at: Y-01-end 13:00, action: close-month }
 
   # February
@@ -58,7 +58,7 @@ activities:
   - { at: Y-03-21 08:00, action: import-statement }
   - { at: Y-03-21 08:15, action: confirm-expenses }
   - { at: Y-03-21 09:00, action: match-payment, reference: credit-3 }
-  - { at: Y-03-21 09:15, action: confirm-sale, reference: credit-3, vatDate: Y-03-15 }
+  - { at: Y-03-21 09:15, action: confirm-sale, reference: credit-3, vatDate: Y-03-20 }
   - { at: Y-03-end 13:00, action: close-month }
 
   # April
@@ -73,7 +73,7 @@ activities:
   - { at: Y-04-21 08:15, action: confirm-expenses }
   - { at: Y-04-21 08:30, action: classify-taxes }
   - { at: Y-04-21 09:00, action: match-payment, reference: credit-4 }
-  - { at: Y-04-21 09:15, action: confirm-sale, reference: credit-4, vatDate: Y-04-15 }
+  - { at: Y-04-21 09:15, action: confirm-sale, reference: credit-4, vatDate: Y-04-20 }
   - { at: Y-04-end 13:00, action: close-month }
 
   # May
@@ -88,7 +88,7 @@ activities:
   - { at: Y-05-21 08:00, action: import-statement }
   - { at: Y-05-21 08:15, action: confirm-expenses }
   - { at: Y-05-21 09:00, action: match-payment, reference: credit-5 }
-  - { at: Y-05-21 09:15, action: confirm-sale, reference: credit-5, vatDate: Y-05-15 }
+  - { at: Y-05-21 09:15, action: confirm-sale, reference: credit-5, vatDate: Y-05-20 }
   - { at: Y-05-end 13:00, action: close-month }
 
   # June
@@ -114,7 +114,7 @@ activities:
   - { at: Y-07-21 08:15, action: confirm-expenses }
   - { at: Y-07-21 08:30, action: classify-taxes }
   - { at: Y-07-21 09:00, action: match-payment, reference: credit-7 }
-  - { at: Y-07-21 09:15, action: confirm-sale, reference: credit-7, vatDate: Y-07-15 }
+  - { at: Y-07-21 09:15, action: confirm-sale, reference: credit-7, vatDate: Y-07-20 }
   - { at: Y-07-end 13:00, action: close-month }
 
   # August
@@ -135,7 +135,7 @@ activities:
   - { at: Y-09-21 08:00, action: import-statement }
   - { at: Y-09-21 08:15, action: confirm-expenses }
   - { at: Y-09-21 09:00, action: match-payment, reference: credit-9 }
-  - { at: Y-09-21 09:15, action: confirm-sale, reference: credit-9, vatDate: Y-09-15 }
+  - { at: Y-09-21 09:15, action: confirm-sale, reference: credit-9, vatDate: Y-09-20 }
   - { at: Y-09-end 13:00, action: close-month }
 
   # October

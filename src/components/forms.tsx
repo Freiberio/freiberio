@@ -17,7 +17,7 @@ import { FutureEndWarning } from "./future-end-warning";
 import { AddressFields } from "./billing-fields";
 import { rateInput, effectiveRate, type CurrencyCode } from "@/lib/billing";
 
-type Save = (body: WorkspaceEdit) => Promise<boolean>;
+type Save = (body: WorkspaceEdit) => Promise<void>;
 
 const value = (f: FormData, key: string) => String(f.get(key) || "");
 
@@ -44,9 +44,8 @@ function Footer({
 }
 
 /**
- * Submit the complete set of client fields from the open form. A background refresh
- * does not rebase these values. See
- * docs/codebase-review.md#confirmed-lost-edit-in-two-tabs.
+ * Submit the original client with the full form. A list refresh cannot
+ * silently replace this baseline while the user is still editing.
  */
 export function ClientForm({
   client,
@@ -82,25 +81,22 @@ export function ClientForm({
       onSubmit={async (e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
-        if (
-          await onSave({
-            action: "save-client",
-            id: client?.id,
-            name: value(f, "name"),
-            email: value(f, "email"),
-            notes: value(f, "notes"),
-            billingName: value(f, "billingName"),
-            addressLine1: value(f, "addressLine1"),
-            addressLine2: value(f, "addressLine2"),
-            postalCode: value(f, "postalCode"),
-            city: value(f, "city"),
-            countryCode: value(f, "countryCode"),
-            vatId: value(f, "vatId"),
-            billingCurrency: currency,
-            hourlyRate: rate,
-          })
-        )
-          onClose();
+        await onSave({
+          action: "save-client",
+          ...(client ? { id: client.id, original: client } : { id: undefined }),
+          name: value(f, "name"),
+          email: value(f, "email"),
+          notes: value(f, "notes"),
+          billingName: value(f, "billingName"),
+          addressLine1: value(f, "addressLine1"),
+          addressLine2: value(f, "addressLine2"),
+          postalCode: value(f, "postalCode"),
+          city: value(f, "city"),
+          countryCode: value(f, "countryCode"),
+          vatId: value(f, "vatId"),
+          billingCurrency: currency,
+          hourlyRate: rate,
+        });
       }}
     >
       <div className="form-two">
@@ -280,19 +276,16 @@ export function ProjectForm({
       onSubmit={async (e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
-        if (
-          await onSave({
-            action: "save-project",
-            id: project?.id,
-            name: value(f, "name"),
-            clientId: value(f, "clientId"),
-            ...(project ? { color: value(f, "color") } : {}),
-            billable: f.has("billable"),
-            hourlyRate: value(f, "hourlyRate"),
-            currencyCode: currency,
-          })
-        )
-          onClose();
+        await onSave({
+          action: "save-project",
+          ...(project ? { id: project.id, original: project } : { id: undefined }),
+          name: value(f, "name"),
+          clientId: value(f, "clientId"),
+          ...(project ? { color: value(f, "color") } : {}),
+          billable: f.has("billable"),
+          hourlyRate: value(f, "hourlyRate"),
+          currencyCode: currency,
+        });
       }}
     >
       <label>
@@ -439,9 +432,15 @@ export function EntryForm({
         };
         const end = () => inputTimestamp(value(f, "endedAt"), entry?.endedAt);
         const body: WorkspaceEdit = entry
-          ? { action: "edit-entry", id: entry.id, ...fields, endedAt: entry.endedAt ? end() : null }
+          ? {
+              action: "edit-entry",
+              id: entry.id,
+              original: entry,
+              ...fields,
+              endedAt: entry.endedAt ? end() : null,
+            }
           : { action: "manual", ...fields, endedAt: end() };
-        if (await onSave(body)) onClose();
+        await onSave(body);
       }}
     >
       <label>

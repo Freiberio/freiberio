@@ -50,6 +50,7 @@ type State = {
   amount: number;
   remaining: number;
   review: boolean;
+  directReview: boolean;
   missing: boolean;
   direct?: Classification;
   sales: InvoicePayment[];
@@ -664,6 +665,11 @@ export function BankRow({
                     <strong>
                       {t(directTypes[direct.kind])} · {money(direct.amount)}
                     </strong>
+                    {direct.refundInvoiceId && (
+                      <WorkspaceLink href={invoicePath(direct.refundInvoiceId)}>
+                        {t("Cancelled invoice")} · {data.invoices.find((invoice) => invoice.id === direct.refundInvoiceId)!.number}
+                      </WorkspaceLink>
+                    )}
                     {direct.reference && (
                       <span>
                         {t("Document reference")} · {direct.reference}
@@ -681,7 +687,7 @@ export function BankRow({
                     )}
                     <small>
                       {t(
-                        direct.confirmed ? "Confirmed" : "Awaiting tax review",
+                        state.directReview ? "Awaiting tax review" : "Confirmed",
                       )}
                     </small>
                     {personalActions && (

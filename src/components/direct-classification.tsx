@@ -1,14 +1,16 @@
 /**
  * @file Edit a direct classification without creating a payment. Keep the
  * draft mounted in the parent drawer while it switches between views.
+ * Linking a refund changes customer credit without confirming a tax entry.
  */
 
 "use client";
 
 import { taxSettingsOn } from "@/lib/profile-history";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   directTypes,
+  invoiceBalances,
   values,
   type Finance,
   type Classification,
@@ -22,6 +24,7 @@ import {
 import { ExportHelp, IncomeStatus, IncomeVat } from "./income-fields";
 import { type BankTransaction } from "@/lib/bank";
 import { useLanguage } from "./language-provider";
+import { CashVatAcknowledgement, SaleVatPeriod } from "./sale-vat";
 import { VatPeriodField } from "./vat-period-field";
 import { useUnsavedChanges } from "./navigation";
 import { DrawerActions } from "./dialog";
@@ -33,6 +36,7 @@ import {
   type Actions,
 } from "./finance-controls";
 import { classificationReview, type BankWorkflow } from "@/lib/bank-workflow";
+import { refundDebit, refundLimits } from "@/lib/invoice-refunds";
 
 type Props = { data: Finance; row: BankTransaction; actions: Actions };
 
@@ -77,8 +81,18 @@ export function useDirectClassification(
         confirmed: false,
       },
   );
-  const [draftEntry, update] = useState(initialEntry);
-  const [incomeDay, setIncomeDay] = useState(initialEntry.vatDate ?? row.date);
+  const [draftEntry, setDraftEntry] = useState(initialEntry);
+  // A category change can temporarily hide the service or receipt input.
+  // classificationReview removes unrelated dates from the command only.
+  function update(entry: Classification) {
+    setDraftEntry((previous) => ({ ...previous, ...entry }));
+  }
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [incomeDay, setIncomeDay] = useState(
+    initialEntry.kind === "export" || initialEntry.kind === "domestic"
+      ? initialEntry.vatDate ?? row.date
+      : row.date,
+  );
   const [validAmount, setValidAmount] = useState(true);
   const review = classificationReview(row, b, initialEntry, draftEntry, {
     incomeDay,
@@ -86,11 +100,18 @@ export function useDirectClassification(
     validAmount,
   });
   const { entry, personal, maximum } = review;
+  const needsAcknowledgement = review.cash && !b.cashVatAcknowledged && !review.preserved;
   useUnsavedChanges(
     active && review.edited && !actions.busy,
     t("Discard unsaved changes?"),
   );
   const money = (value: number) => formatCurrency(value, row.currencyCode);
+  const refundRelease = c?.refundInvoiceId
+    ? t("Saving removes the refund from {number} and restores {amount} of credit.", {
+        number: data.invoices.find((invoice) => invoice.id === c.refundInvoiceId)!.number,
+        amount: money(c.amount),
+      })
+    : undefined;
   const personalEffect =
     c?.kind === "personal" && outgoing
       ? t(
@@ -103,6 +124,7 @@ export function useDirectClassification(
   const save = (entry: Classification | null) =>
     actions.save({
       action: "classify",
+      ...(entry?.confirmed && needsAcknowledgement && acknowledged ? { acknowledgeCashVat: true } : {}),
       revision: b.revision,
       bankId: row.id,
       entry,
@@ -121,14 +143,16 @@ export function useDirectClassification(
   );
 
   function reset() {
-    update(initialEntry);
+    setDraftEntry(initialEntry);
     setNeedsType(false);
-    setIncomeDay(initialEntry.vatDate ?? row.date);
+    setAcknowledged(false);
+    setIncomeDay(initialEntry.kind === "export" || initialEntry.kind === "domestic"
+      ? initialEntry.vatDate ?? row.date : row.date);
     setValidAmount(true);
   }
 
   function startIncome() {
-    update({
+    setDraftEntry({
       ...initialEntry,
       kind: incomeKind,
       vatMinor: null,
@@ -141,11 +165,15 @@ export function useDirectClassification(
 
   return {
     ...review,
+    acknowledged,
+    setAcknowledged,
+    needsAcknowledgement,
     initialEntry,
     saved: c,
     remaining,
     needsType,
     personalEffect,
+    refundRelease,
     personalInput,
     setNeedsType,
     setValidAmount,
@@ -155,6 +183,58 @@ export function useDirectClassification(
     reset,
     startIncome,
   };
+}
+
+/** Leave the invoice blank for other refunds, even when one amount matches exactly. */
+function RefundMatch({
+  data, row, entry, update,
+}: Pick<Props, "data" | "row"> & {
+  entry: Classification;
+  update: (entry: Classification) => void;
+}) {
+  const { t, formatCurrency } = useLanguage();
+  const options = useMemo(() => {
+    const limits = refundLimits(data, row.date, row.id);
+    const { balance } = invoiceBalances(data.ledger);
+    const saved = data.ledger.classifications.find((item) => item.bankId === row.id);
+    return data.invoices.flatMap((invoice) => {
+      if ((limits.get(invoice.id) ?? 0) < -row.amountMinor) return [];
+      // Editing the current link releases it before applying the proposed debit.
+      const { credit } = balance(invoice.id, invoice.total);
+      const available = credit + (saved?.refundInvoiceId === invoice.id ? saved.amount : 0);
+      return [{ invoice, available }];
+    });
+  }, [data, row]);
+  const selected = options.find(({ invoice }) => invoice.id === entry.refundInvoiceId);
+  if (!options.length)
+    return <small>{t("No cancelled EUR invoice has enough credit for this refund on the debit date.")}</small>;
+  return (
+    <>
+      <label>
+        {t("Cancelled invoice")}
+        <select
+          value={entry.refundInvoiceId ?? ""}
+          onChange={(event) => update({ ...entry, refundInvoiceId: event.target.value || undefined })}
+        >
+          <option value="">{t("No invoice link")}</option>
+          {options.map(({ invoice, available }) => (
+            <option key={invoice.id} value={invoice.id}>
+              {invoice.number} · {invoice.client} · {formatCurrency(available, "EUR")}
+            </option>
+          ))}
+        </select>
+      </label>
+      {selected && (
+        <div role="status">
+          <div className="finance-total">
+            <span>{t("Credit after refund")}</span>
+            <strong>{formatCurrency(selected.available - entry.amount, "EUR")}</strong>
+          </div>
+          <small>{t("This links the bank debit. Review the tax adjustment separately.")}</small>
+        </div>
+      )}
+    </>
+  );
 }
 
 export function DirectClassification({
@@ -183,6 +263,11 @@ export function DirectClassification({
     remaining,
     needsType,
     showPeriod,
+    cash,
+    eu,
+    acknowledged,
+    setAcknowledged,
+    needsAcknowledgement,
     personal,
     maximum,
     valid,
@@ -191,6 +276,7 @@ export function DirectClassification({
     edited,
     personalInput,
     personalEffect,
+    refundRelease,
     setNeedsType,
     setValidAmount,
     setIncomeDay,
@@ -202,7 +288,7 @@ export function DirectClassification({
   const money = (value: number) => formatCurrency(value, row.currencyCode);
   const editingPersonal = personal && outgoing;
   const split = !!summary;
-  const sales = entry.kind === "standard" || entry.kind === "reduced";
+  const canConfirm = !!preview && !preview.reason && (!needsAcknowledgement || acknowledged);
   return (
     <form
       id={formId}
@@ -216,7 +302,7 @@ export function DirectClassification({
           !preview ||
           preserved ||
           actions.busy ||
-          (confirmed && preview.reason)
+          (confirmed && !canConfirm)
         )
           return;
         void save({ ...entry, confirmed });
@@ -274,6 +360,14 @@ export function DirectClassification({
           </select>
         </label>
       )}
+      {entry.kind === "refund" && outgoing && (
+        refundDebit(row)
+          ? <RefundMatch data={data} row={row} entry={entry} update={update} />
+          : <small>{t("Only EUR debits without fees or currency conversion can be linked to a cancelled invoice.")}</small>
+      )}
+      {refundRelease && c?.refundInvoiceId !== entry.refundInvoiceId && (
+        <small className="posting-warning">{refundRelease}</small>
+      )}
       {entry.kind === "transfer" && conversions.length > 0 && (
         <label>
           {t("Related currency conversion")}
@@ -325,16 +419,36 @@ export function DirectClassification({
       )}
       {showPeriod && (
         <div className="finance-grid income-vat">
-          <VatPeriodField
-            settings={data}
-            value={entry.vatDate}
-            original={initialEntry.vatDate}
-            reference={row.date}
-            suggestion={row.date}
-            source="bank"
-            onChange={setIncomeDay}
-          />
-          {sales && (
+          {cash || eu ? (
+            <>
+              <label>
+                {t(eu ? "EU service completed" : "Original payment received")}
+                <input
+                  type="date"
+                  required={cash}
+                  value={entry.vatDate ?? ""}
+                  onChange={(event) => {
+                    const day = event.target.value;
+                    update(eu
+                      ? { ...entry, serviceDate: day || undefined }
+                      : { ...entry, receivedOn: day });
+                  }}
+                />
+              </label>
+              <SaleVatPeriod data={data} date={entry.vatDate} service={eu} previous={initialEntry.vatDate} />
+            </>
+          ) : (
+            <VatPeriodField
+              settings={data}
+              value={entry.vatDate}
+              original={initialEntry.vatDate}
+              reference={row.date}
+              suggestion={row.date}
+              source="bank"
+              onChange={setIncomeDay}
+            />
+          )}
+          {cash && (
             <IncomeVat
               key={entry.kind}
               kind={entry.kind}
@@ -367,6 +481,9 @@ export function DirectClassification({
             }}
           />
         )}
+      {needsAcknowledgement && preview && !preview.reason && (
+        <CashVatAcknowledgement checked={acknowledged} change={setAcknowledged} />
+      )}
       {preview?.reason && (
         <p className="posting-warning">{t(reviewMessage(preview.reason))}</p>
       )}
@@ -383,7 +500,7 @@ export function DirectClassification({
           actions={actions}
           form={formId}
           disabled={actions.busy || !valid}
-          eligible={!!preview && !preview.reason}
+          eligible={canConfirm}
           confirmed={preserved}
           advancesBatch={
             !!actions.skip && (!outgoing || entry.amount === maximum)

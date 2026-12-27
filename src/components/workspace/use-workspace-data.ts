@@ -9,6 +9,7 @@ import { authClient } from "@/lib/auth-client";
 import type { Message } from "@/lib/i18n";
 import type { Data } from "@/lib/types";
 import { lockVault } from "@/lib/vault/client";
+import { conflictMessage, retryEditMessage } from "@/lib/vault/format";
 import { readLocal, writeLocal, type WorkspaceEdit } from "@/lib/vault/local";
 import { useNavigationGuard } from "../navigation";
 
@@ -129,6 +130,13 @@ export function useWorkspaceData(query: string, onTimerStart: () => void) {
     try {
       const response = await writeLocal("workspace", body);
       const result = await response.json();
+      if (response.status === 409 && result.error === conflictMessage) {
+        // Refresh the view without discarding the form or replaying a command.
+        // Another save will check the original fields against this new snapshot.
+        setError(retryEditMessage);
+        await refresh();
+        return false;
+      }
       if (!response.ok) throw new Error(result.error || "Unable to save.");
       if (body.action === "start") onTimerStart();
       await refresh();

@@ -12,7 +12,8 @@ import {
 } from "../ledger";
 import type { BankCommand } from "./bank-commands";
 import { archive, type BankWorkspace } from "./bank-ledger";
-import { confirmationRule, lostExpenseEvidence } from "./bank-tax-review";
+import { cashSale } from "../accounting/2026/sale-timing";
+import { acknowledgeCashVat, confirmationRule, lostExpenseEvidence } from "./bank-tax-review";
 import { invalid } from "./workspace";
 
 type ClassifyCommand = Extract<BankCommand, { action: "classify" }>;
@@ -82,7 +83,7 @@ function recheckTransferFee(data: BankWorkspace, conversionId: string) {
  */
 export function classifyTransaction(
   data: BankWorkspace,
-  { bankId, entry }: ClassifyCommand,
+  { bankId, entry, acknowledgeCashVat: acknowledged }: ClassifyCommand,
 ): BankSaveResult {
   const { ledger, transactions } = data;
   if (entry && entry.bankId !== bankId) invalid("Invalid request.");
@@ -99,15 +100,21 @@ export function classifyTransaction(
       entry.confirmed = true;
       entry.rule = previous.rule;
     } else {
+      if (entry.confirmed && cashSale(entry.kind)) acknowledgeCashVat(ledger, acknowledged);
       entry.rule = entry.confirmed ? confirmationRule(row.date) : null;
     }
   }
 
-  if (previous) archive(ledger, bankId, "classify", previous);
+  const changedRefund = previous?.refundInvoiceId !== entry?.refundInvoiceId;
+  if (previous)
+    archive(ledger, bankId, changedRefund && previous.refundInvoiceId ? "unlinkRefund" : "classify", previous);
   ledger.classifications = ledger.classifications.filter(
     (classification) => classification.bankId !== bankId,
   );
   if (entry) ledger.classifications.push(entry);
+  // Undo can remove the active link. Keep the decision that consumed the
+  // credit alongside any old link released in this same ledger revision.
+  if (changedRefund && entry?.refundInvoiceId) archive(ledger, bankId, "linkRefund", entry);
   if (previous?.conversionId && previous.conversionId !== entry?.conversionId)
     recheckTransferFee(data, previous.conversionId);
 

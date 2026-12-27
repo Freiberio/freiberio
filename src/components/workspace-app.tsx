@@ -155,6 +155,7 @@ export function WorkspaceApp({
               onModeChange={changeEntryMode}
               running={data?.running}
               runningSeconds={runningSeconds}
+              saveError={error}
               busy={busy}
               onSave={actions.mutate}
             />

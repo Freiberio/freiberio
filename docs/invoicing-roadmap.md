@@ -6,7 +6,7 @@ Freiberio supports Freiberufler in Germany who use EÜR. Their clients can be ba
 
 Keep the billing currency, payment, bank credit and tax valuations separate. An invoice issued in GBP retains its original amounts after payment in EUR. Record the rate direction, date, source and purpose of each valuation. A later rate refresh must leave issued invoices and recorded receipts unchanged. A client's country alone cannot determine VAT treatment.
 
-A plain EUR bank credit can settle part of one or more EUR invoices. Converted credits and credits with fees still require one full settlement. The [2026 GBP example](accounting.md#confirming-a-gbp-receipt-in-2026) covers the supported conversion and fee checks. Partial or grouped foreign settlements are future work.
+A plain EUR bank credit can settle part of one or more EUR invoices. Converted credits and credits with fees still require one full settlement. The [2026 preview](accounting.md#settlement-currencies-in-2026) supports all 16 foreign invoice currencies converted fully into EUR after review. The [GBP example](accounting.md#confirming-a-gbp-receipt-in-2026) follows one fee through the workflow. [Retained foreign balances and partial or pooled exchanges](development-backlog.md#deferred-work) remain future work.
 
 ## Current implementation scope
 
@@ -37,7 +37,7 @@ The application checks common fields under [§ 14 UStG](https://www.gesetze-im-i
 
 **Format matters.** A plain PDF is a “sonstige Rechnung”. Confirm recipient consent for electronic PDF delivery and check any structured invoice requirement. For domestic B2B sales the general transition runs through 2026. The 2027 extension has a prior-year turnover threshold of EUR 800,000. Exceptions and public-sector rules need separate review. See the [BMF e-invoice FAQ](https://www.bundesfinanzministerium.de/Content/DE/FAQ/e-rechnung.html). This workflow does not produce XRechnung or ZUGFeRD, provide compliant long-term archiving or certify tax compliance.
 
-Past due filters exclude settled invoices. Payment allocations reference the stable invoice ID. **More actions** supports a buyer street-address correction, cancellation or cancellation with a linked replacement draft. The original remains downloadable. A cancellation does not issue a bank refund. See [adjustments and their tax limitations](accounting.md#issued-documents-and-receipts).
+Past due filters exclude settled invoices. Payment allocations reference the stable invoice ID. **More actions** supports a buyer street-address correction, cancellation or cancellation with a linked replacement draft. The original remains downloadable. A cancellation does not issue a bank refund. [Link eligible EUR debits](accounting.md#matching-a-customer-refund) to track the credit remaining on the original invoice. See [adjustments and their tax limitations](accounting.md#issued-documents-and-receipts).
 
 ## First-deployment requirement
 
@@ -45,7 +45,7 @@ Full PDF export is required before the first deployment. The implementation is a
 
 ## Next invoicing work
 
-- [ ] Verify the existing correction and replacement workflows, including a paid cancellation, a later refund and the effect on each VAT period. Add a way to resolve the outstanding tax review.
+- [ ] Independently verify the effect of each [correction and refund case](accounting.md#what-changes-after-a-correction) on each VAT period. Provide a way to resolve the outstanding tax review independently of bank matching.
 - [ ] Determine required structured e-invoice formats and test receipt, validation, retention and issue for the supported scenarios. Check what happens when PDF alone is unsuitable.
 - [ ] Verify brought-forward balances, manual receipts, foreign purchases and mixed, partial or grouped foreign settlements before extending support.
 - [ ] Include invoice-to-payment reconciliation, changed rates, adjustments and cross-year cases in the [full-year scenarios](tax-year-testing.md#profiles-to-cover).

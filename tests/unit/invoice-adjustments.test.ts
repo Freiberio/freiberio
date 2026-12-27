@@ -16,6 +16,9 @@ import { type DraftInvoice } from "../../src/lib/invoices";
 import { bundle, unpack, sealFile, inspect } from "../../src/lib/vault/receipts";
 import { initialReview, prepareDocument } from "../../src/lib/invoice-issue";
 import { invoiceBalances, newExpense } from "../../src/lib/ledger";
+import { finance } from "../../src/lib/ledger-validation";
+import { annualBalance, taxOverview } from "../../src/lib/tax-overview";
+import { bankWrite } from "../../src/lib/vault/bank";
 import { writeData } from "../../src/lib/vault/data";
 import {
   parseWorkspaceBackup,
@@ -58,6 +61,56 @@ function change(data: WorkspaceBackup, kind: Adjustment["kind"]) {
   };
 }
 
+/** A reviewed December receipt of €500 plus €95 VAT, with no other bank entries. */
+function paidInvoice() {
+  const data = allocate(receivables([50000], [59500]), 0, 59500);
+  return bankWrite(data, {
+    action: "reviewSale",
+    revision: data.ledger!.revision,
+    id: data.ledger!.conversions[0].id,
+    confirmed: true,
+    acknowledgeCashVat: true,
+    vatDate: "2026-12-10",
+    valuations: [],
+  }).backup;
+}
+
+/** A new document must not silently move a receipt or add a second tax source. */
+function checkDecemberReceipt(data: WorkspaceBackup, bankId: string) {
+  const report = taxOverview(finance(data), "Q4", 2026);
+  const fields = [...report.income.fields, ...report.period!.fields, ...report.annual!.fields];
+  assert.deepEqual(fields.map((field) => [field.form, field.field, field.amount]), [
+    ["EÜR", 112, 50000], ["EÜR", 140, 9500], ["UStVA", 81, 50000], ["USt 2 A", 177, 50000],
+  ]);
+  for (const field of fields) {
+    assert.deepEqual(
+      field.contributions.map((source) => [source.kind, source.id, source.date, source.amount]),
+      [["bank", bankId, "2026-12-10", field.amount]],
+    );
+  }
+  assert.equal(report.period!.totals?.net, 9500);
+  assert.equal(report.annual!.totals?.net, 9500);
+  return report;
+}
+
+function issueReplacement(linked: WorkspaceBackup) {
+  const replacement = linked.invoices[1];
+  const profile = linked.businessProfile!;
+  const review = initialReview(replacement as DraftInvoice, profile, "en");
+  return post(linked, {
+    action: "issue",
+    id: replacement.id,
+    version: replacement.version,
+    review,
+    document: prepareDocument(
+      replacement,
+      { profile, customer: linked.clients[0] },
+      review,
+    ),
+    confirmed: true,
+  });
+}
+
 test("a reversal cannot be duplicated, issued from a stale counter or replace the original", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-20") });
   const d = receivables([50000], []);
@@ -83,20 +136,7 @@ test("a reversal cannot be duplicated, issued from a stale counter or replace th
     replacement.lines[0].sourceEntries,
     d.invoices[0].lines[0].sourceEntries,
   );
-  const profile = linked.businessProfile!;
-  const review = initialReview(replacement as DraftInvoice, profile, "en");
-  const issued = post(linked, {
-    action: "issue",
-    id: replacement.id,
-    version: replacement.version,
-    review,
-    document: prepareDocument(
-      replacement,
-      { profile, customer: linked.clients[0] },
-      review,
-    ),
-    confirmed: true,
-  });
+  const issued = issueReplacement(linked);
   assert.deepEqual(issued.entries, d.entries);
   assert.equal(issued.invoices[1].replacementOf, d.invoices[0].id);
   assert.ok(issued.invoices[1].issued);
@@ -108,6 +148,117 @@ test("a reversal cannot be duplicated, issued from a stale counter or replace th
   assert.deepEqual(deleted.entries, d.entries);
   assert.equal(balance(deleted).cancelled, true);
 });
+
+test("a January address correction preserves the December receipt and exposes both years", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-01-12") });
+  const paid = paidInvoice();
+  const bankId = paid.transactions![0].id;
+  const before = checkDecemberReceipt(paid, bankId);
+  assert.equal(annualBalance(before, "0").balance, 9500);
+  const corrected = post(paid, change(paid, "details"));
+  const restored = parseWorkspaceBackup(JSON.parse(JSON.stringify(corrected)));
+  assert.deepEqual(restored.invoices, paid.invoices);
+  assert.deepEqual(balance(restored), balance(paid));
+  assert.deepEqual(restored.ledger!.conversions, paid.ledger!.conversions);
+  const [document] = restored.ledger!.adjustments!;
+  assert.equal(document.previous, paid.invoices[0].issued!.buyer.addressLine1);
+  assert.equal(document.date, "2027-01-12");
+  const after = checkDecemberReceipt(restored, bankId);
+  assert.deepEqual(after.pending, []);
+  assert.equal(after.incomplete, false);
+  assert.deepEqual(after.financialAdjustments, []);
+  assert.equal(annualBalance(after, "0").balance, 9500);
+  assert.deepEqual(after.years, [2027, 2026]);
+  const next = taxOverview(finance(restored), "Q1", 2027);
+  assert.equal(next.period, null);
+  assert.equal(next.annual, null);
+  assert.equal(next.income.totals, null);
+});
+
+test("address corrections cannot clear another review or hide a later cancellation", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15") });
+  const pending = allocate(receivables([50000], [59500]), 0, 59500);
+  const remaining = taxOverview(finance(post(pending, change(pending, "details"))), "Q4");
+  assert.equal(remaining.incomplete, true);
+  assert.equal(remaining.pending.length, 1);
+  assert.deepEqual(remaining.financialAdjustments, []);
+
+  const paid = paidInvoice();
+  const corrected = post(paid, change(paid, "details"));
+  const report = checkDecemberReceipt(corrected, paid.transactions![0].id);
+  assert.equal(annualBalance(report, "20").balance, 7500);
+  const cancelled = post(corrected, change(corrected, "cancel"));
+  const [address, cancellation] = cancelled.ledger!.adjustments!;
+  assert.equal(cancellation.previous, address.address);
+  const blocked = checkDecemberReceipt(cancelled, paid.transactions![0].id);
+  assert.deepEqual(blocked.financialAdjustments, [cancellation]);
+  assert.equal(annualBalance(blocked, "20").balance, null);
+});
+
+test("a refund reference alone cannot reduce the credit after a paid cancellation", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-14") });
+  const paid = paidInvoice();
+  const bankId = paid.transactions![0].id;
+  const request = change(paid, "cancel");
+  assert.throws(() => post(paid, { ...request, received: 0 }), { status: 409 });
+  const cancelled = post(paid, request);
+  assert.deepEqual(balance(cancelled), {
+    received: 59500, outstanding: 0, cancelled: true, credit: 59500, paid: false,
+  });
+  assert.deepEqual(cancelled.transactions, paid.transactions);
+  assert.deepEqual(cancelled.ledger!.matches, paid.ledger!.matches);
+  assert.equal(annualBalance(checkDecemberReceipt(cancelled, bankId), "0").balance, null);
+
+  // €595 received less €119 returned leaves €476 in the bank. The refund
+  // classification has no link to the cancellation or the customer's credit.
+  const imported = bankWrite(cancelled, {
+    action: "import", expectedIndices: [0],
+    rows: [{
+      account: "Studio", date: "2026-12-17", currencyCode: "EUR", amountMinor: -11900,
+      description: "Partial refund", externalId: "returned",
+    }],
+  }).backup;
+  const refund = imported.transactions!.at(-1)!;
+  const entry = {
+    id: crypto.randomUUID(), bankId: refund.id, kind: "refund", status: "REGULAR",
+    reference: request.document.number, amount: 11900, vatMinor: null, vatDate: null, confirmed: false,
+  };
+  const command = { action: "classify", bankId: refund.id, revision: imported.ledger!.revision, entry };
+  assert.throws(() => bankWrite(imported, { ...command, entry: { ...entry, confirmed: true } }));
+  const saved = bankWrite(imported, command).backup;
+  const restored = parseWorkspaceBackup(JSON.parse(JSON.stringify(saved)));
+  assert.equal(restored.transactions!.reduce((sum, row) => sum + row.amountMinor, 0), 47600);
+  assert.deepEqual(balance(restored), balance(cancelled));
+  const report = checkDecemberReceipt(restored, bankId);
+  assert.deepEqual(report.pending.map((item) => [item.id, item.reasons]), [
+    [refund.id, ["Check the tax treatment."]],
+  ]);
+  assert.equal(annualBalance(report, "0").balance, null);
+});
+
+test("a replacement issued next year does not consume the original customer credit", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-18") });
+  const paid = paidInvoice();
+  const linked = post(paid, change(paid, "replace"));
+  assert.equal(balance(linked).credit, 59500);
+  assert.equal(finance(linked).invoices.length, 1);
+  t.mock.timers.setTime(new Date("2027-01-12").getTime());
+  const issued = issueReplacement(linked);
+  const restored = parseWorkspaceBackup(JSON.parse(JSON.stringify(issued)));
+  const [original, replacement] = restored.invoices;
+  assert.deepEqual(original, paid.invoices[0]);
+  assert.equal(replacement.replacementOf, original.id);
+  assert.equal(replacement.issued!.date, "2027-01-12");
+  assert.equal(balance(restored).credit, 59500);
+  const balances = invoiceBalances(restored.ledger);
+  assert.equal(balances.balance(replacement.id, replacement.totalMinor!).outstanding, 59500);
+  assert.deepEqual(restored.ledger!.allocations, paid.ledger!.allocations);
+  const report = checkDecemberReceipt(restored, paid.transactions![0].id);
+  assert.equal(annualBalance(report, "0").balance, null);
+  assert.deepEqual(report.financialAdjustments, restored.ledger!.adjustments);
+  assert.deepEqual(taxOverview(finance(restored), "Q1", 2027).income.fields, []);
+});
+
 test("v5 encrypted restore, correction, €357 unresolved credit and v7 round trip", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-20") });
   const data = receivables([50000], [35700]);

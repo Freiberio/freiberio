@@ -32,7 +32,10 @@
 ### 2. Preserve accounting history and resolve corrections
 
 - [ ] Record who changed what, when and why, with prior versions and links to supporting evidence. Cover imports, expenses, payments, valuations, allocations, evidence, undo and reversals. Provide a readable history inside the encrypted workspace. Review traceability with a qualified adviser against [§ 146 AO](https://www.gesetze-im-internet.de/ao_1977/__146.html).
-- [ ] Resolve the current [invoice adjustment limitation](accounting.md#issued-documents-and-receipts). Distinguish an address correction from a change in amount or VAT. Show outstanding credits and refunds and let users resolve the affected periods without clearing unrelated checks.
+- [x] Preserve [street corrections](accounting.md#what-changes-after-a-correction) without blocking the annual VAT balance.
+- [x] Track partial and full [EUR refunds](accounting.md#matching-a-customer-refund) against customer credit and show the remaining balance.
+- [ ] Decide how to handle refunds involving foreign currencies, fees or a single debit covering multiple invoices. Keep the current restrictions until those cases are verified.
+- [ ] Resolve the tax effects of cancellations, replacements and refunds for each affected return. Preserve the original contributions, show any difference and leave unrelated checks open.
 - [ ] Follow the [submission sequence](accounting.md#implementation-sequence-for-submission-tracking). Preserve exact submitted figures and lock each return separately. Check every write and restore. Route a later change through a linked amendment showing the original, proposed amounts and differences.
 - [ ] Compare [rule revisions](accounting.md#corrections-to-released-rules) on the same saved facts. Request review only where a change affects the result.
 
@@ -152,7 +155,8 @@ Acceptance: tests use only synthetic data and prove that one account cannot read
 Keep the first release focused on Freiberufler in Germany using EÜR. Continue to test the boundaries of unsupported cases.
 
 - [ ] Review [VAT-exempt professional services](accounting.md#vat-exempt-professional-services) as one change covering invoicing, mixed treatments, external and direct income, cash receipts, input VAT and tax fields. Implementation remains deferred.
-- [ ] Evaluate additional foreign currency settlements, asset pooling, special depreciation, disposals and further year-end cases only with verified rules and independent examples.
+- [ ] **Foreign currency balances (stage 3).** Extend [full conversions into EUR](accounting.md#settlement-currencies-in-2026) to money retained in a foreign account, including EUR invoices paid into it. Track each original receipt and its EUR value, subsequent partial or pooled exchanges, fees and remaining balances. Verify how to assign costs and realised gains or losses before posting. Test a balance carried across year end, a later source-account import, reversals and restore. Reconcile each currency to the statement without counting sales or VAT twice.
+- [ ] Evaluate asset pooling, special depreciation, disposals and further year-end cases only with verified rules and independent examples.
 - [ ] Assess the [ELSTER worksheet assistant](accounting.md#planned-elster-submission-assistant) separately from recording a submission. Automatic filing, [live bank connections](encryption.md#bank-statements-and-future-connections), receipt recognition and native apps are outside the first release.
 
 ## Hosted document storage

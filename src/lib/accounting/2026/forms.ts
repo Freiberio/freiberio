@@ -1,5 +1,5 @@
 /**
- * @file DE-2026.2 worksheet entries and totals. Previews choose a line or VAT
+ * @file DE-2026.5 worksheet entries and totals. Previews choose a line or VAT
  * treatment and date. The collector resolves lines and field numbers in rules.ts.
  * After summary groups the entries, taxOverview requests totals for each form.
  * See docs/accounting.md#form-definitions-and-assumptions.

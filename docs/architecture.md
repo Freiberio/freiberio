@@ -89,6 +89,8 @@ sequenceDiagram
   participant S as Vault handler
   participant DB as MySQL
   UI->>C: writeLocal or saveBankCommand
+  C->>C: Capture unlock generation, wait for queue
+  C->>C: Check generation and any original form values
   C->>D: writeData on current snapshot
   D-->>C: Validated candidate and result
   C->>C: Encrypt for revision N + 1
@@ -99,7 +101,7 @@ sequenceDiagram
     C-->>UI: Error, candidate unpublished
   else Commit acknowledged
     S-->>C: OK
-    C->>C: Check tab is still unlocked, publish
+    C->>C: Check same unlock generation, publish
     C-->>UI: Local result
     UI->>C: readLocal
     C->>S: GET /api/vault
@@ -116,12 +118,25 @@ The diagram shows an ordinary edit. [workspaceRequest](../src/lib/vault/client.t
 
 | Guard | Scope |
 | --- | --- |
-| `sequential`, `stillOpen` | Local reads, edits and encrypted exports share a per-tab queue. Session checks start when an operation runs. [Waiting work can survive a lock and reopen](codebase-review.md#queued-edits-across-a-lock). A PUT already sent may still commit. Reload and verify an uncertain outcome. |
+| `sequential`, `current`, `stillOpen` | Each local request or encrypted export joins the queue with its unlock generation. A [retired request](codebase-review.md#queued-edits-across-a-lock) cannot start in a later session. A PUT already sent may still commit. Check the saved record before retrying. |
+| [Original form values](#refresh-and-save-order) | Compare the fields at opening with the current snapshot before applying a form edit. Unrelated records can change without invalidating the edit. |
 | Draft `version`, entry `updatedAt`, ledger `revision` | Detect stale edits within the decrypted graph. These checks vary by command. An invoice adjustment also advances the ledger revision. |
 | Envelope `revision` | [PUT](../src/app/api/vault/route.ts) checks the workspace, next revision and current key ID on normal saves. A database transaction admits one writer per revision across devices. No merge or offline queue. |
 | Format versions and tax rule ID | Describe how to read saved data and which calculations supported a confirmation. These do not count saves. The envelope stays at version 1 while the payload can reach version 8. |
 
 The gate subscribes with `useSyncExternalStore`. The unlocked session normally survives internal navigation. Reload locks the tab.
+
+### Instalment review history
+
+**27 December 2026.** A payment's share of the issued VAT depends on the amount already allocated to its invoice. [Reversing a payment](../src/lib/vault/bank-sales.ts) used to clear later reviews without saving them. Reversals now use the same [reopenChangedInstalments](../src/lib/vault/bank-payments.ts) check as insertions and date edits. For each surviving payment, the check compares how much had already been paid on that invoice before and after the edit. Sorting again on reversal could move existing shares, so deletion preserves the saved order.
+
+For a reversal, [archive](../src/lib/vault/bank-ledger.ts) records the removed settlement under the bank row ID. Each affected confirmation gets a separate `reopen` entry under its conversion ID with the previous decision, all in one ledger revision. Pending shares and other invoices keep their state. Undo restores the prior records and appends its own entry. The existing history format needs no migration. Earlier missing decisions cannot be recovered from these entries.
+
+### Customer refund links
+
+**27 December 2026.** A cancelled invoice has a customer credit but the bank may show several refunds or none. Keep the optional `refundInvoiceId` on the existing [classification](../src/lib/ledger.ts). The bank row already supplies a unique debit, date and amount. A negative invoice payment would change the instalment order and the original tax contributions. [invoiceBalances](../src/lib/ledger.ts) therefore deducts the linked amounts only from customer credit. The [invoice view](../src/components/invoice-adjustments.tsx) shows the underlying debits even at zero credit.
+
+[RefundMatch](../src/components/direct-classification.tsx) previews [refundLimits](../src/lib/invoice-refunds.ts) without the row being edited. [classifyTransaction](../src/lib/vault/bank-classifications.ts) archives the old link as `unlinkRefund` and the new decision as `linkRefund` in the same revision when reassigning. [validateLedger](../src/lib/ledger-validation.ts) checks the saved timeline including every debit after any write or restore. See the [dated example](accounting.md#matching-a-customer-refund) and [backup compatibility](backups.md#accounts-and-invoice-history).
 
 ### Local dispatch decision
 
@@ -133,10 +148,10 @@ The gate subscribes with `useSyncExternalStore`. The unlocked session normally s
 | --- | --- |
 | **Order and copies** | Reads can install a newer snapshot, so `sequential` orders reads, edits and `encryptedBackup` together. A rejection leaves the queue usable. JSON at submission captures form values and omits undefined object fields. JSON on the way back detaches nested records from the live snapshot. Returning those records directly would let a view mutate them. See [transport tests](../tests/unit/vault-client.test.ts) and [order-sensitive comparisons](#comparing-saved-records). |
 | **Read variants** | Reads refresh first. [invoicesRead](../src/lib/vault/invoices.ts) uses the query to select a list, one invoice or source entries, including repeated `entry` keys. [workspaceRead](../src/lib/vault/workspace.ts) exports all filtered rows before pagination. [ReportExport](../src/components/workspace/report-filters.tsx) reads localised CSV as text and errors as JSON. Preserve the [export and filter checks](../tests/unit/vault-data.test.ts). |
-| **Edits and revisions** | Ordinary edits use the in-memory snapshot. `writeData` clones it for workspace, invoice and profile edits. Bank owns its clone because [Undo](../tests/unit/bank-operations.test.ts) requires the exact validated ledger. [beginBankChange](../src/lib/vault/bank-ledger.ts) checks the submitted ledger revision when present. The separate [conditional PUT](../src/app/api/vault/route.ts) protects the envelope revision. Neither detects every [stale form](codebase-review.md#confirmed-lost-edit-in-two-tabs). |
+| **Edits and revisions** | Ordinary edits use the in-memory snapshot. `writeData` clones it for workspace, invoice and profile edits. Bank owns its clone because [Undo](../tests/unit/bank-operations.test.ts) requires the exact validated ledger. [beginBankChange](../src/lib/vault/bank-ledger.ts) checks the submitted ledger revision when present. The separate [conditional PUT](../src/app/api/vault/route.ts) protects the envelope revision. An [open form](#refresh-and-save-order) also needs a check against the fields that the user saw. |
 | **Originals** | The [file array travels by reference](codebase-review.md#p7--review-local-dispatch). `stageOriginals` reuses known digests and [uploads](../src/lib/vault/receipts.ts) new encrypted originals before bank command validation. Only the successful envelope PUT activates pending IDs. |
 | **Backups** | The [backup screen](../src/components/workspace-backups.tsx) uses `readLocal("backups")` for plaintext and `encryptedBackup()` for encrypted export. The client handles both outside `readData`. Unlocked restore refreshes first, checks the downloaded revision and [issued history](../tests/unit/invoice-issue.test.ts), then reuploads originals and replaces the inventory with the snapshot. See [backup procedures](backups.md#restore-while-unlocked). |
-| **Errors and cancellation** | `workspaceRequest` rethrows a DOM `AbortError`. It preserves `DataError` status and returns 400 for other errors, using the first Zod issue for validation. A JSON 401 from `serverJson` locks the tab. Preserve 409 for conflicts and 423 for a locked vault. A missing PUT acknowledgement can leave the outcome unknown even when the caller sees an error. |
+| **Errors and cancellation** | `workspaceRequest` rethrows a DOM `AbortError`. It preserves `DataError` status and returns 400 for other errors, using the first Zod issue for validation. A JSON 401 from `serverJson` locks the tab only if the request belongs to the current generation. Preserve 409 for conflicts and 423 for a locked vault. A missing PUT acknowledgement can leave the outcome unknown even when the caller sees an error. |
 
 **Options if revisited.** These are separate planning estimates in developer days including tests and review. They exclude fixes for existing defects.
 
@@ -148,7 +163,7 @@ The gate subscribes with `useSyncExternalStore`. The unlocked session normally s
 
 In a full replacement, `saveBankCommand` could enqueue a bank operation that calls `bankWrite` directly after staging. That would remove URL parsing and the local response conversion. The vault client would still have to own the queue, copies, session checks and encrypted save. Calling `bankWrite` from a form would only produce an unpublished candidate.
 
-Seek approval before a migration. Start with the single read only if a result mismatch or recurring maintenance cost justifies it. Compare cancellation, session expiry, returned data and network traffic. Keep each subsequent area independently reversible. Changing the dispatcher alone would leave the [queued edit issue](codebase-review.md#queued-edits-across-a-lock) intact.
+Seek approval before a migration. Start with the single read only if a result mismatch or recurring maintenance cost justifies it. Compare cancellation, session expiry, returned data and network traffic. Keep each subsequent area independently reversible. Retain the [queue regression tests](codebase-review.md#queued-edits-across-a-lock) across any interface change.
 
 ## Workspace screens
 
@@ -164,7 +179,13 @@ Seek approval before a migration. Start with the single read only if a result mi
 
 After a tracker or directory write, `mutate` waits for the local refresh attempt, then signals other tabs. A failed read can display an error after a successful save. Invoice and profile callbacks start a refresh and signal immediately. [useFinance](../src/components/finance-controls.tsx) handles finance saves separately. Storage notifications carry a timestamp only.
 
-A newer snapshot does not necessarily update an open form. A [two-tab client edit](codebase-review.md#confirmed-lost-edit-in-two-tabs) demonstrates why a successful revision check alone cannot establish that the submitted fields are current.
+**26 December 2026 · Open forms and competing saves.** A list refresh can advance the vault revision while a dialog still contains old values. [WorkspaceDialogs](../src/components/workspace/workspace-dialog.tsx) retains the row that the user opened. [writeLocal](../src/lib/vault/local.ts) copies it with the edited fields. After earlier reads finish, [checkForm](../src/lib/vault/form-conflicts.ts) compares that original with the current snapshot before `writeData`. The original stays in the browser and adds no persisted fields.
+
+- Client and project edits compare saved fields, ignoring counts and expanded relations. Editing or deleting a time entry checks its original values. The timer start dialog keeps its original timer ID and start instant even if a different timer starts.
+- [BusinessProfileForm](../src/components/business-profile.tsx) keeps separate histories for business details and tax. Compare only the [section fields](../src/lib/profile-draft.ts) at the selected effective date. Saving billing cannot advance an open tax draft. A confirmed reload replaces just the affected section.
+- A local mismatch returns 409 without a PUT. The form stays open for review. A competing remote save can still win the conditional PUT. In that case the workspace or profile refreshes its snapshot and waits for an explicit retry. The retry checks the original again.
+
+Reject the whole stale edit because fields such as currency and rate are interdependent. Comparing the complete envelope revision at form opening would also reject edits to unrelated records. See the [two-tab regression](codebase-review.md#confirmed-lost-edit-in-two-tabs).
 
 ## Finance previews
 
@@ -178,6 +199,10 @@ A newer snapshot does not necessarily update an open form. A [two-tab client edi
 
 **26 December 2026.** [ExpenseEditor](../src/components/expenses/expense-editor.tsx) owns one [ExpenseDraft](../src/lib/ledger.ts) across Bank, Expenses and tax review. A user can edit a line, hide VAT fields, cancel deletion and return to the same draft. Keeping separate copies in each section would make it harder to submit a consistent bill. The form keeps the gross or net display choice by item ID. Switching views does not round and rewrite the entered amount.
 
+[ExpenseEditorDraft](../src/lib/expense-draft.ts) remembers depreciation choices by item ID and category while the drawer is open. Saved assets have no flag distinguishing an accepted suggestion from a manual choice, so `startingExpenseDraft` protects both. On a new asset, a name or acquisition date alone leaves suggestions active. `updateExpenseAsset` records a decision when the method, years, source or independent use changes.
+
+If the choice becomes unavailable the active method changes to review. Restoring eligibility in the same draft restores the choice. [expenseCommand](../src/lib/expense-review.ts) sends only the active expense, assets and payments as record data. Saving during review leaves the method under review on reopening. The temporary choices stay out of change detection, commands and backups.
+
 - [Details](../src/components/expenses/expense-details.tsx) covers the supplier, date, notes and advanced settings. [Items](../src/components/expenses/expense-items.tsx) pairs each line with its preview by position and its [asset](../src/components/expenses/expense-assets.tsx) by ID.
 - [VAT controls](../src/components/expenses/expense-vat.tsx) use the whole bill to decide whether to show shared dates. The [evidence queue](../src/components/expenses/expense-evidence.tsx) stays mounted in the parent and passes files separately on save.
 - [Review and footer](../src/components/expenses/expense-review.tsx) share the same preview. The footer targets the parent form by ID. Only the editor builds the expense command, and [saveExpense](../src/lib/vault/bank-expenses.ts) validates the submitted record independently.
@@ -188,7 +213,9 @@ A newer snapshot does not necessarily update an open form. A [two-tab client edi
 
 The shared [integer ratio](../src/lib/accounting/calculations/rounding.ts) and [weighted allocation](../src/lib/accounting/calculations/allocation.ts) need only amounts and weights. Sharing the whole payment split or depreciation schedule would also share decisions about VAT, recognition dates and eligible methods. Those stay in [the 2026 calculator](../src/lib/accounting/2026/). [Ledger ordering](../src/lib/ledger.ts) and [restore validation](../src/lib/ledger-validation.ts) remain independent of worksheet generation.
 
-1. [Purchases](../src/lib/accounting/2026/expenses.ts), [income](../src/lib/accounting/2026/income.ts) and [GBP settlements](../src/lib/accounting/2026/currency.ts) determine eligibility, dates and amounts. Each preview uses a fresh [collector](../src/lib/accounting/2026/forms.ts) to translate an EÜR line or VAT treatment through the [release tables](../src/lib/accounting/2026/rules.ts).
+[Sales timing](../src/lib/accounting/2026/sale-timing.ts) connects [direct income](../src/lib/bank-workflow.ts) and [matched payments](../src/lib/sale-review.ts) to the same 2026 rules. [SaleVatPeriod](../src/components/sale-vat.tsx) displays the receipt or service period. The vault checks the first cash VAT acknowledgement before confirmation. [Ledger validation](../src/lib/ledger-validation.ts) resolves the saved revision, while reports apply the active rules. This preserves old backups and puts conflicting decisions back in review. [Profile history](../src/lib/profile-history.ts) groups dates by filing frequency without editing transactions.
+
+1. [Purchases](../src/lib/accounting/2026/expenses.ts), [income](../src/lib/accounting/2026/income.ts) and [settlement currencies](../src/lib/accounting/2026/currency.ts) determine eligibility, dates and amounts. The drawer, confirmation command and active invoice preview use `supportsSettlement` to check the invoice and bank currencies. [Calculator registration](../src/lib/accounting/calculators.ts) binds `invoicePreviewFor` to DE-2026.5 for current reports and to the appropriate earlier revision for restore. A saved revision cannot relax today's eligibility checks. Each preview uses a fresh [collector](../src/lib/accounting/2026/forms.ts) to translate an EÜR line or VAT treatment through the [release tables](../src/lib/accounting/2026/rules.ts).
 2. [summary](../src/lib/accounting/reporting.ts) checks saved confirmations, groups entries by form and field, and preserves each dated source. A period filters UStVA alone. A rent contribution can retain a bank date outside the year selected by the calculator.
 3. [taxOverview](../src/lib/tax-overview.ts) passes grouped amounts to the calculator for totals. Rounding each contribution separately would change the [VAT estimate](business-rules.md#from-postings-to-form-fields).
 
@@ -224,11 +251,11 @@ Paths in this table are relative to [src/components](../src/components/), [src/l
 | Profile, clients and projects · `business-profile.tsx`, `workspace/directory.tsx`, `forms.tsx` | `vault/data.ts`, `vault/workspace.ts`, `profile-history.ts` and `billing.ts` resolve dated settings and currency-specific rates. | `billing.test.ts`, `tax-history.test.ts`, `vault-data.test.ts`, [project filters](../tests/browser/projects-browser.ts) |
 | Invoicing · `invoices.tsx`, `invoice-review.tsx` | `vault/invoices.ts` uses `invoices.ts`, `vat.ts`, `invoice-issue.ts` and `invoice-adjustment.ts` to reserve time, freeze documents and number corrections. | `invoices.test.ts`, `invoice-issue.test.ts`, `invoice-adjustments.test.ts`, `vat.test.ts` |
 | Bank imports · `bank.tsx`, `statement-import.tsx` | `bank-csv.ts` maps with `import-profiles.ts`. `bank.ts` pairs overlaps. `vault/bank-imports.ts` resolves accounts, checks the preview and saves [import history](../src/lib/import-history.ts). | `bank.test.ts`, `imports.test.ts`, `bank-operations.test.ts` |
-| Reconciliation · `bank-tax.tsx`, `direct-classification.tsx`, `bank-split.tsx` | `bank-workflow.ts` handles navigation and direct previews. `vault/bank-classifications.ts` assigns rows and releases personal shares. `ledger-validation.ts` checks allocations. | `bank-workflow.test.ts`, `accounting.test.ts` |
+| Reconciliation · `bank-tax.tsx`, `direct-classification.tsx`, `bank-split.tsx` | `bank-workflow.ts` handles navigation and direct previews. `vault/bank-classifications.ts` assigns rows and releases personal shares. `ledger-validation.ts` checks allocations and [refund links](#customer-refund-links). | `bank-workflow.test.ts`, `accounting.test.ts`, `invoice-refunds.test.ts` |
 | Expense matches · `expense-matches.tsx`, `expense-payments.tsx` | `expense-links.ts` proposes payment links. `linkBills` in `vault/bank-expenses.ts` rechecks `bill-pairs.ts` suggestions against the remaining debit. | `expense-draft.test.ts`, `bill-pairs.test.ts` |
 | Invoice payments · `incoming-payment.tsx`, `bank-links.tsx` | `incoming-payment.ts` prepares a command. `vault/bank-sales.ts` splits plain EUR credits, records full receipts and reverses one payment at a time. `ledger.ts` tracks outstanding amounts. | `bank-workflow.test.ts`, `receivables.test.ts`, `external-invoice.test.ts`, `bank-operations.test.ts` |
 | Purchases · `expenses.tsx`, [expense editor](#expense-editor) | `expense-draft.ts` applies edits. `expense-review.ts` evaluates the draft. `vault/bank-expenses.ts` saves or deletes bills with assets and payments. `vault/receipts.ts` handles originals. | `expense-draft.test.ts`, `accounting.test.ts`, `receipts.test.ts`, `category-search.test.ts` |
-| Currency · `payment-conversion.tsx`, `recorded-sale.tsx` | `payment-conversion.ts` checks evidence. `exchange.ts` computes settlement. `accounting/2026/currency.ts` values GBP receipts and fees. `vault/bank-payments.ts` records the fee and its payment. | `payment-conversion.test.ts`, `sterling.test.ts` |
+| Currency · `payment-conversion.tsx`, `recorded-sale.tsx` | `payment-conversion.ts` checks evidence. `exchange.ts` computes settlement. `accounting/2026/currency.ts` checks both currencies, selects monthly or daily VAT evidence and values full conversions into EUR and their linked fees. `vault/bank-payments.ts` records the fee and its payment. | `payment-conversion.test.ts`, `sterling.test.ts`, [currency pairs](../tests/unit/settlement-currencies.test.ts), [rates and fees](../tests/unit/foreign-settlements.test.ts) |
 | Tax review · `recorded-sale.tsx`, `expenses/expense-editor.tsx` | `sale-review.ts` previews the proposed payment order. `vault/bank-tax-review.ts` confirms and reopens records. A payment date change calls `reconcileInstalments` in `vault/bank-payments.ts`. | `tax-history.test.ts`, `bank-workflow.test.ts`, `bank-operations.test.ts` |
 | [Accounting](#accounting-calculations) · `finance-controls.tsx`, `expenses/expense-review.tsx` | `accounting/2026/expenses.ts` and `income.ts` preview postings. `accounting/reporting.ts` groups confirmed amounts and retains source contributions. | `accounting-arithmetic.test.ts`, `accounting.test.ts`, `receivables.test.ts`, [annual cases](../tests/annual/annual.test.ts) |
-| EÜR and VAT · `taxes.tsx` | `tax-rules.ts` selects a release. `accounting/2026/forms.ts` applies its mappings. `tax-overview.ts` separates yearly and periodic estimates, pending work and worksheet-only inputs. | `tax-history.test.ts`, `tax-overview.test.ts`, `vat-period.test.ts`, [edge cases](../tests/annual/edge-cases/edge.test.ts) |
+| EÜR and VAT · `taxes.tsx` | `tax-rules.ts` selects a release. `accounting/2026/forms.ts` applies its mappings. `tax-overview.ts` separates yearly and periodic estimates, pending work and worksheet-only inputs. | `tax-history.test.ts`, `tax-overview.test.ts`, `vat-period.test.ts`, [sale periods](../tests/unit/sale-vat-period.test.ts), [edge cases](../tests/annual/edge-cases/edge.test.ts) |

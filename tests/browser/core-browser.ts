@@ -18,8 +18,9 @@ import { receivables } from "../fixtures/receivables";
  */
 export function coreWorkspace() {
   const d = receivables(
-    [47500, 50000, 10000],
-    [56525, -9520, -1500, 71400, -9520],
+    [56525, 50000, 10000],
+    [56525, -9520, -1500, 71400, -9520, -11900, -44625, -1600],
+    [0], // Only this special treatment should produce an unpaid VAT timing link.
   );
   d.businessProfile!.vatFrequency = "QUARTERLY";
   const doc = d.invoices[0].issued!;
@@ -32,6 +33,10 @@ export function coreWorkspace() {
   debit.description = "Wolkenpost";
   debit.reference = "WP-4310 WP-4311";
   d.transactions![4].description = "Competing bills";
+  d.transactions![5].description = "First return";
+  d.transactions![6].description = "Last return";
+  d.transactions![7].description = "Rate only";
+  d.transactions![7].rate = "1.12";
   d.transactions![4].reference = "Wolkenpost WP-4312 WP-4311 WP-4310";
   d.ledger!.expenses = [7140, 2380, 2380].map((n, k) => ({
     ...newExpense("REGULAR", "2026-12-01", n),
@@ -453,6 +458,11 @@ export async function checkCore(
   await accept("Issue correction");
   assert.deepEqual((await snapshot()).invoices, initial.invoices);
   assert.equal((await allocations(0))[0].amount, 56525);
+  const refundWarning = page.getByText(
+    t("Only linked refunds are deducted. Check your bank records before issuing a refund."),
+    { exact: true },
+  );
+  assert.equal(await refundWarning.count(), 0);
   if (narrow) {
     await button("Correct invoice").click();
     await choice.selectOption("replace");
@@ -479,6 +489,17 @@ export async function checkCore(
   await page
     .getByText(t("Review for refund or reassignment"), { exact: false })
     .waitFor();
+  await refundWarning.waitFor();
+  await routeTo("/taxes");
+  const [address, cancellation] = final.ledger!.adjustments!;
+  await page.locator('a[href$="#adjust-' + cancellation.id + '"]').waitFor();
+  assert.equal(await page.locator('a[href$="#adjust-' + address.id + '"]').count(), 0);
+
+  await routeTo("/bank");
+  await checkRefunds(page, locale, i.id, () => action(credit, "Unlink payment"));
+  const matched = await snapshot();
+  assert.equal(matched.ledger!.classifications.filter((entry) => entry.refundInvoiceId === i.id).length, 2);
+  assert.deepEqual(matched.ledger!.conversions, final.ledger!.conversions);
   await routeTo("/backups");
   const [backup] = await Promise.all([
     page.waitForEvent("download"),
@@ -506,4 +527,73 @@ export async function checkCore(
   assert.deepEqual(restored.entries, final.entries);
   assert.deepEqual(restored.ledger!.allocations, final.ledger!.allocations);
   assert.deepEqual(restored.ledger!.adjustments, final.ledger!.adjustments);
+  assert.deepEqual(restored.ledger!.classifications, matched.ledger!.classifications);
+}
+
+/** Exercise explicit selection, reclassification, Undo and the fully refunded invoice. */
+async function checkRefunds(
+  page: Page,
+  locale: Locale,
+  invoiceId: string,
+  openReversal: () => Promise<void>,
+) {
+  const t = translator(locale);
+  const drawer = page.locator("dialog.drawer");
+  const row = (description: string) => page.locator('.bank-row[aria-label="' + description + '"]');
+  const menu = async (description: string, label: Message) => {
+    const bank = row(description);
+    await bank.locator(".bank-action-toggle").click();
+    await bank.getByRole("menuitem", { name: t(label), exact: true }).click();
+  };
+  const picker = drawer.getByRole("combobox", { name: t("Cancelled invoice"), exact: true });
+  const category = drawer.getByRole("combobox", { name: t("Category"), exact: true });
+  async function match(description: string, remaining: number) {
+    await menu(description, "Refund");
+    assert.equal(await picker.inputValue(), "");
+    await picker.selectOption(invoiceId);
+    await category.selectOption("other");
+    assert.equal(await picker.count(), 0);
+    await category.selectOption("refund");
+    assert.equal(await picker.inputValue(), invoiceId);
+    const preview = drawer.locator(".finance-total").filter({ hasText: t("Credit after refund") });
+    await preview.getByText(formatRate(remaining, "EUR", locale, "symbol")).waitFor();
+    assert.equal(await drawer.locator('button[value="confirm"]').count(), 0);
+    await drawer.locator(".save-review").click();
+    await drawer.waitFor({ state: "detached" });
+    await row(description).getByText(t("Refund"), { exact: true }).first().waitFor();
+  }
+
+  await menu("Rate only", "Refund");
+  await drawer.getByText(t("Only EUR debits without fees or currency conversion can be linked to a cancelled invoice.")).waitFor();
+  assert.equal(await picker.count(), 0);
+  assert.ok(await drawer.locator(".save-review").isEnabled());
+  await drawer.getByRole("button", { name: t("Cancel"), exact: true }).click();
+  await drawer.waitFor({ state: "detached" });
+
+  await match("First return", 44625);
+  await menu("First return", "Clear classification");
+  const clear = page.getByRole("dialog", { name: t("Clear classification") });
+  await clear.locator(".posting-warning").waitFor();
+  await clear.getByRole("button", { name: t("Clear classification"), exact: true }).click();
+  await clear.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: t("Undo"), exact: true }).click();
+  await page.locator(".finance-feedback").waitFor({ state: "hidden" });
+  await menu("First return", "Edit classification");
+  assert.equal(await picker.inputValue(), invoiceId);
+  await drawer.getByRole("button", { name: t("Cancel"), exact: true }).click();
+  await drawer.waitFor({ state: "detached" });
+
+  await match("Last return", 0);
+  await openReversal();
+  await drawer.getByText(t("This payment covers a linked refund. Unlink the refund in Bank before removing the payment.")).waitFor();
+  assert.ok(await drawer.getByRole("button", { name: t("Unlink payment"), exact: true }).isDisabled());
+  await drawer.getByRole("button", { name: t("Close dialog") }).click();
+  await drawer.waitFor({ state: "detached" });
+
+  await row("Last return").locator(".bank-party").click();
+  await row("Last return").locator('a[href="/invoices/' + invoiceId + '"]').click();
+  const refunds = page.locator(".finance-item").filter({ hasText: t("Linked refunds") });
+  await refunds.getByText(t("Remaining credit") + " · " + formatRate(0, "EUR", locale)).waitFor();
+  await refunds.getByText("First return", { exact: false }).waitFor();
+  await refunds.getByText("Last return", { exact: false }).waitFor();
 }

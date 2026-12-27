@@ -14,6 +14,7 @@ import { finance } from "../../src/lib/ledger-validation";
 import { invoicesRead } from "../../src/lib/vault/invoices";
 import { invoiceCredits } from "../../src/lib/ledger";
 import { taxOverview, invoiceCheckCount } from "../../src/lib/tax-overview";
+import { parseWorkspaceBackup } from "../../src/lib/workspace-backup";
 
 const due = (d: ReturnType<typeof receivables>) =>
   d.invoices.map(
@@ -25,7 +26,7 @@ test("instalments, excess and invalid amounts", () => {
   for (const n of [0, -1, 23801]) assert.throws(() => allocate(data, 0, n));
   const partial = allocate(data, 0, 23800);
   assert.deepEqual(due(partial), [35700]);
-  assert.equal(invoiceCheckCount(finance(partial)), 1);
+  assert.equal(invoiceCheckCount(finance(partial)), 0);
   const full = allocate(partial, 1, 35700);
   assert.deepEqual(due(full), [0]);
   assert.equal(invoiceCheckCount(finance(full)), 0);
@@ -54,8 +55,8 @@ test("inserting and reversing an earlier instalment leaves the other invoice on 
   const grouped = allocate(receivables([1679, 10000], [12899, 999]), 0, 999, 11900);
   const [instalment, other] = grouped.ledger!.conversions;
   const confirm = (data: typeof grouped, id: string) => bankWrite(data, {
-    action: "reviewSale", revision: data.ledger!.revision, id, confirmed: true,
-    vatDate: "2026-12-02", valuations: [],
+    action: "reviewSale", acknowledgeCashVat: true, revision: data.ledger!.revision, id, confirmed: true,
+    vatDate: "2026-12-10", valuations: [],
   }).backup;
   const reviewed = confirm(confirm(grouped, instalment.id), other.id);
   const [groupedRow, earlierRow] = reviewed.transactions!;
@@ -80,9 +81,56 @@ test("inserting and reversing an earlier instalment leaves the other invoice on 
   assert.equal(bankBalances(after).get(groupedRow.id), 12899);
   assert.deepEqual(after.conversions, ledger.conversions.slice(0, 2));
   assert.equal(invoiceBalances(after).before(instalment.paymentId), 0);
+  assert.deepEqual(JSON.parse(after.history.at(-1)!.before), paid.ledger!.conversions[0]);
   const undone = bankWrite(reversed.backup, reversed.result.undo).backup.ledger!;
   assert.deepEqual(undone.conversions, paid.ledger!.conversions);
   assert.deepEqual(undone.allocations, paid.ledger!.allocations);
+});
+
+test("reversing a middle share archives exactly the later confirmations on its invoice", () => {
+  // The second row pays €100 towards this invoice and settles another in full.
+  // All dates match, so the saved allocation order decides which reviews change.
+  let data = receivables([50000, 10000], [5000, 21900, 10000, 10000, 24500]);
+  data = allocate(data, 0, 5000);
+  data = allocate(data, 1, 10000, 11900);
+  data = allocate(data, 2, 10000);
+  data = allocate(data, 3, 10000);
+  data = allocate(data, 4, 24500);
+  const pendingId = data.ledger!.conversions[4].id;
+  for (const { id } of data.ledger!.conversions) {
+    if (id === pendingId) continue;
+    data = bankWrite(data, {
+      action: "reviewSale", revision: data.ledger!.revision, id, confirmed: true,
+      acknowledgeCashVat: true, vatDate: "2026-12-10", valuations: [],
+    }).backup;
+  }
+
+  const before = data.ledger!;
+  const [first, removed, other, later, pending, last] = before.conversions;
+  const bankId = data.transactions![1].id;
+  const request = { action: "reverse", revision: before.revision, bankId };
+  assert.throws(() => bankWrite(data, request), /Invalid request/);
+  const { backup, result } = bankWrite(data, { ...request, paymentId: removed.paymentId });
+  const restored = parseWorkspaceBackup(JSON.parse(JSON.stringify(backup)));
+  const after = restored.ledger!;
+  const events = after.history.slice(before.history.length);
+  assert.deepEqual(events.map((event) => [event.action, event.record, event.revision]), [
+    ["reverse", bankId, before.revision + 1],
+    ["reopen", later.id, before.revision + 1],
+    ["reopen", last.id, before.revision + 1],
+  ]);
+  assert.deepEqual(events.slice(1).map((event) => JSON.parse(event.before)), [later, last]);
+  assert.deepEqual(after.conversions, [
+    first, other, { ...later, confirmed: false, rule: null },
+    pending, { ...last, confirmed: false, rule: null },
+  ]);
+  assert.deepEqual(due(restored), [10000, 0]);
+  assert.equal(bankBalances(after).get(bankId), 11900);
+
+  const undone = bankWrite(backup, result.undo).backup.ledger!;
+  assert.deepEqual(undone.conversions, before.conversions);
+  assert.deepEqual(undone.history.slice(0, -1), after.history);
+  assert.equal(undone.history.at(-1)!.action, "undo");
 });
 
 test("two 9.99 receipts conserve net and VAT after explicit review", () => {
@@ -94,10 +142,10 @@ test("two 9.99 receipts conserve net and VAT after explicit review", () => {
   assert.deepEqual(summary(finance(data), "").fields, []);
   for (const c of data.ledger!.conversions)
     data = writeData(data, "/api/bank", {
-      action: "reviewSale",
+      action: "reviewSale", acknowledgeCashVat: true,
       revision: data.ledger!.revision,
       id: c.id,
-      vatDate: "2026-12-02",
+      vatDate: "2026-12-10",
       confirmed: true,
       valuations: [],
     }).backup;
@@ -113,7 +161,7 @@ test("editing a receipt date previews the saved order and reopens only affected 
     0, 10000), 1, 20000, 11900), 2, 29500);
   for (const c of data.ledger!.conversions) {
     data = writeData(data, "/api/bank", {
-      action: "reviewSale", revision: data.ledger!.revision, id: c.id, confirmed: true,
+      action: "reviewSale", acknowledgeCashVat: true, revision: data.ledger!.revision, id: c.id, confirmed: true,
       vatDate: "2026-12-10", valuations: [],
     }).backup;
   }
@@ -124,7 +172,7 @@ test("editing a receipt date previews the saved order and reopens only affected 
   assert.equal(invoiceBalances(before).before(payment.id), 30000);
   assert.equal(invoiceBalances(preview).before(payment.id), 0);
   const { backup } = writeData(data, "/api/bank", {
-    action: "reviewSale", revision: before.revision, id: before.conversions.at(-1)!.id,
+    action: "reviewSale", acknowledgeCashVat: true, revision: before.revision, id: before.conversions.at(-1)!.id,
     payment: { date, conversionDate: date, source: "Studio" }, confirmed: true, vatDate: date, valuations: [],
   });
   const after = backup.ledger!;
@@ -146,23 +194,26 @@ test("VAT checks target only outstanding invoices and missing records fail local
   assert.equal(invoiceCredits(finance(data), invoice.id)[0].suggested, true);
   assert.equal(data.ledger!.matches.length, 0);
   const paid = allocate(data, 0, 56525);
-  const report = taxOverview(finance(paid), "Q2");
+  assert.equal(invoiceCheckCount(finance(paid)), 0);
+  // Outstanding special treatments can still require reporting before receipt.
+  const special = allocate(receivables([47500, 59500, 11900], [56525], [1, 2]), 0, 56525);
+  const report = taxOverview(finance(special), "Q2");
   assert.equal(report.invoiceHref, "/invoices#invoice-checks");
-  const list = invoicesRead(paid, new URLSearchParams("status=tax"));
+  const list = invoicesRead(special, new URLSearchParams("status=tax"));
   assert.deepEqual(
     list.invoices!.map((i) => i.id).sort(),
-    paid.invoices
+    special.invoices
       .slice(1)
       .map((i) => i.id)
       .sort(),
   );
-  paid.invoices.splice(1, 1);
+  special.invoices.splice(1, 1);
   assert.equal(
-    taxOverview(finance(paid), "Q2").invoiceHref,
-    "/invoices/" + paid.invoices[1].id,
+    taxOverview(finance(special), "Q2").invoiceHref,
+    "/invoices/" + special.invoices[1].id,
   );
   assert.throws(
-    () => invoicesRead(paid, new URLSearchParams("id=missing")),
+    () => invoicesRead(special, new URLSearchParams("id=missing")),
     /not found/,
   );
 });
