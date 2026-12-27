@@ -52,6 +52,8 @@ Read [broken graph cases](../tests/unit/workspace-backup.test.ts), [file bundle 
 
 ### 5. Price work and freeze an invoice · 35 min
 
+Start with a [32-day timer](codebase-review.md#editing-a-stopped-timer). Follow `EntryForm` in [forms.tsx](../src/components/forms.tsx) through [inputTimestamp](../src/lib/types.ts) to `edit-entry` in [vault/workspace.ts](../src/lib/vault/workspace.ts). Compare [timerSeconds and duration](../src/lib/validation.ts). In the [workspace tests](../tests/unit/vault-data.test.ts), explain why a future end can appear in the draft picker while Home shows no ready time.
+
 Read [billing.ts](../src/lib/billing.ts) for `effectiveRate`, [invoices.ts](../src/lib/invoices.ts) for `exactTrackedSeconds` and `lineAmount`, and [vat.ts](../src/lib/vat.ts) for `calculateVat`. Follow `invoicesWrite` in [vault/invoices.ts](../src/lib/vault/invoices.ts) through draft save, issue and adjustment. Compare [prepareDocument and checkDocument](../src/lib/invoice-issue.ts) with [prepareAdjustment](../src/lib/invoice-adjustment.ts). Skim the nested `issue` handler in [InvoiceReview](../src/components/invoice-review.tsx) and [renderInvoice](../src/lib/invoice-pdf.ts).
 
 Read [line arithmetic](../tests/unit/invoices.test.ts), [VAT cases](../tests/unit/vat.test.ts) and [issuance conflicts](../tests/unit/invoice-issue.test.ts). Compare the [notes-only saves](../tests/unit/vault-data.test.ts) with the [restored draft example](codebase-review.md#restored-draft-prices). Explain why the list and editor can show different totals before a save. Also check reuse of source time on replacements and [what counts as the same document](architecture.md#comparing-saved-records).

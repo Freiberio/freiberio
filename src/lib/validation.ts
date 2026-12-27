@@ -50,10 +50,28 @@ export const entrySchema = z.object({
     .max(2000),
   status: statusSchema,
 });
-export const timerStartSchema = z.iso.datetime().refine(
-  (value) => Date.parse(value) <= Date.now(),
-  "A running timer must start in the past.",
-);
+
+export const timerTooLong = "This timer is too long to save. Choose a later start time.";
+
+/**
+ * Measure a running timer from millisecond timestamps, including time spent locked.
+ * @returns Whole seconds (minimum one), or null if the result cannot fit in
+ *   workspace-backup.ts. Never truncate recorded work to the storage limit.
+ */
+export function timerSeconds(startMs: number, endMs: number) {
+  const seconds = Math.max(1, Math.floor((endMs - startMs) / 1000));
+  return seconds <= 2_147_483_647 ? seconds : null;
+}
+
+export const timerStartSchema = z.iso.datetime()
+  .refine(
+    (value) => Date.parse(value) <= Date.now(),
+    "A running timer must start in the past.",
+  )
+  .refine(
+    (value) => timerSeconds(Date.parse(value), Date.now()) !== null,
+    timerTooLong,
+  );
 export const startSchema = entrySchema.extend({
   startedAt: timerStartSchema.optional(),
 });
@@ -69,13 +87,16 @@ export const editSchema = entrySchema.extend({
 export const idsSchema = z.array(id).min(1).max(500);
 
 /**
- * Reject future starts, reversed or empty intervals and spans over 31 days. Positive
- * durations use whole elapsed seconds with a minimum of one.
+ * Measure elapsed whole seconds with a minimum of one. Reject future starts and
+ * empty or reversed intervals. Only new or changed spans have a 31-day limit.
+ * @param saved - The current workspace entry on edit. A stopped timer can already
+ *   exceed the limit. Moving either endpoint makes it a manually entered interval.
  */
 export function duration(
   start: string | Date,
   end: string | Date,
   now = new Date(),
+  saved?: { startedAt: string; endedAt: string | null },
 ): number {
   const a = new Date(start).getTime(),
     b = new Date(end).getTime();
@@ -83,8 +104,9 @@ export function duration(
     throw new Error("End time must be after start time.");
   if (a > now.getTime())
     throw new Error("Time entries cannot start in the future.");
-  if (b - a > 31 * 86400_000)
-    throw new Error("An entry can span at most 31 days.");
+  const unchanged = start === saved?.startedAt && end === saved?.endedAt;
+  if (!unchanged && b - a > 31 * 86400_000)
+    throw new Error("Enter a time range of at most 31 days.");
   return Math.max(1, Math.floor((b - a) / 1000));
 }
 

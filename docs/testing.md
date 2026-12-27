@@ -102,7 +102,7 @@ The integration suite uses the running local app and its database. It covers aut
 Use isolated browser profiles and clean up disposable fixtures. Run browser commands on the host with the local site running. Check both languages, narrow screens, keyboard navigation, focus return, dark and light themes, decimal commas and long labels. Check that unsaved edits survive language changes.
 
 - `node --import tsx tests/browser/encryption-gate-browser.ts` holds the vault response open to check the translated loading status with and without motion. It also checks retry and incomplete responses. A failed read must never trigger a second initialization.
-- `node --import tsx tests/browser/timer-browser.ts` checks editable timer starts, autofill, reload prompts, manual and idle locking, and cross-tab behaviour. It intercepts vault requests. Use integration tests for persistence.
+- `node --import tsx tests/browser/timer-browser.ts` checks editable timer starts, [a 32-day restored timer](codebase-review.md#editing-a-stopped-timer), rejected time ranges, autofill, reload prompts, manual and idle locking, and cross-tab behaviour. Compare the decrypted timestamps after a description edit in both languages. Vault requests are intercepted. Use integration tests for persistence.
 
 ### Workspace screens
 

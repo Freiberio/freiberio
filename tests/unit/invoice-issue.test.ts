@@ -159,6 +159,18 @@ test("a restored draft with a conflicting rate cannot consume an invoice number 
   assert.equal(restored.entries[0].status, "UNBILLED");
 });
 
+test("issue waits for the exact end of linked work even when its service day is covered", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-01T11:00:00.999Z") });
+  const { data, issue } = sample();
+  const before = structuredClone(data);
+  assert.throws(issue, /work must have ended/);
+  assert.deepEqual(data, before);
+  t.mock.timers.tick(1);
+  const issued = issue();
+  assert.equal(issued.entries[0].status, "BILLED");
+  assert.ok(issued.invoices[0].issued);
+});
+
 test("incomplete, stale and altered reviews cannot issue", () => {
   const { data, review, request, i, profile, customer, issue } = sample();
   const before = request();

@@ -38,7 +38,19 @@ async function main() {
       const backup = exampleBackup();
       backup.clients[0].archived = false;
       backup.projects[0].archived = false;
+      // Berlin's second 02:03. The browser can submit both fields without
+      // seconds. Re-parsing the start would add an hour to this timer.
+      const longTimer = {
+        ...backup.entries[0],
+        id: "long-timer",
+        description: "Restored timer",
+        startedAt: "2026-10-25T01:03:00.789Z",
+        endedAt: "2026-11-26T01:03:00.999Z",
+        durationSeconds: 2_764_800,
+        invoiceLineId: null,
+      };
       if (workspaceTest) addReportEntries(backup);
+      else backup.entries.push(longTimer);
       const secret = generateRecoveryKey();
       const key = await importRecoveryKey(secret);
       let stored = await encryptWorkspace(key, backup, { workspaceId: `passkey-qa-${run}`, keyId: randomUUID(), revision: 1 });
@@ -86,6 +98,7 @@ async function main() {
       await page.getByLabel("Project for time entry", { exact: true }).click();
       await page.getByRole("option", { name: "Example work · Home", exact: true }).click();
       if (locale === "de") await switchLanguage(page, locale);
+      const t = translator(locale);
       const labels = locale === "en"
         ? { edit: "Edit timer start", date: "Start date", time: "Start time", apply: "Apply", start: "Start", stop: "Stop" }
         : { edit: "Timer-Start bearbeiten", date: "Startdatum", time: "Startzeit", apply: "Übernehmen", start: "Start", stop: "Stopp" };
@@ -96,10 +109,18 @@ async function main() {
       async function edit(ago: number) {
         await page.getByRole("button", { name: labels.edit, exact: true }).click();
         const dialog = page.getByRole("dialog");
+        const date = dialog.getByLabel(labels.date, { exact: true });
+        const apply = dialog.getByRole("button", { name: labels.apply, exact: true });
+        const revision = stored.revision;
+        await date.fill("1900-01-01");
+        await apply.click();
+        await dialog.getByText(t("This timer is too long to save. Choose a later start time.")).waitFor();
+        assert.equal(stored.revision, revision);
+
         const value = local(ago);
-        await dialog.getByLabel(labels.date, { exact: true }).fill(value.slice(0, 10));
+        await date.fill(value.slice(0, 10));
         await dialog.getByLabel(labels.time, { exact: true }).fill(value.slice(11));
-        await dialog.getByRole("button", { name: labels.apply, exact: true }).click();
+        await apply.click();
         await dialog.waitFor({ state: "hidden" });
       }
       await edit(3600_000);
@@ -115,13 +136,29 @@ async function main() {
       await page.getByRole("button", { name: labels.start, exact: true }).waitFor();
       const ended = (await decryptWorkspace(key, stored)).entries.find(e => e.id === entry.id)!;
       assert.ok(ended.durationSeconds! >= 7200);
-      const t = translator(locale);
+
+      await page.getByRole("button", { name: longTimer.description, exact: true }).click();
+      const editor = page.getByRole("dialog");
+      const saveEntry = editor.getByRole("button", { name: t("Save changes"), exact: true });
+      await editor.locator('textarea[name="description"]').fill("Revised timer");
+      await saveEntry.click();
+      await editor.waitFor({ state: "hidden" });
+      const revised = (await decryptWorkspace(key, stored)).entries.find(e => e.id === longTimer.id)!;
+      assert.equal(revised.description, "Revised timer");
+      assert.equal(revised.startedAt, longTimer.startedAt);
+      assert.equal(revised.endedAt, longTimer.endedAt);
+      assert.equal(revised.durationSeconds, longTimer.durationSeconds);
+
       const futureEnd = local(-24 * 3600_000);
       const warning = page.getByText(/ends in the future|endet in der Zukunft/);
       const tracked = page.getByRole("button", { name: entry.description, exact: true });
       await tracked.click();
-      const editor = page.getByRole("dialog");
       const endField = editor.getByLabel(t("End"), { exact: true });
+      const revision = stored.revision;
+      await endField.fill(local(-32 * 86400_000));
+      await saveEntry.click();
+      await editor.getByText(t("Enter a time range of at most 31 days.")).waitFor();
+      assert.equal(stored.revision, revision);
       await endField.fill(futureEnd);
       await warning.waitFor();
       await endField.fill(local(600_000));
@@ -130,7 +167,7 @@ async function main() {
       await warning.waitFor();
       await editor.getByLabel(t("Billing status"), { exact: true }).press("ArrowDown");
       await page.getByRole("option", { name: t("Non-billable"), exact: true }).click();
-      await editor.getByRole("button", { name: t("Save changes"), exact: true }).click();
+      await saveEntry.click();
       await editor.waitFor({ state: "hidden" });
       const edited = (await decryptWorkspace(key, stored)).entries.find(e => e.id === entry.id)!;
       assert.equal(edited.status, "NON_BILLABLE");
