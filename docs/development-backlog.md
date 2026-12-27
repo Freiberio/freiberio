@@ -41,6 +41,15 @@
 
 **Done when** a late bill, altered instalment, undo, old backup or new rule cannot silently change a recorded submission. An independent reviewer can trace an amended amount back to the original document.
 
+### Independent Financial and Regulatory Audit
+
+**Planned after [reliability P1](complexity-reduction-plan.md#after-p7--review-the-documented-bugs) and the [accounting history and corrections work](#2-preserve-accounting-history-and-resolve-corrections).** Repeat for each supported tax year and revisit affected cases when rules or form mappings change.
+
+- [ ] Prepare fictional [practice calendars and edge cases](tax-year-testing.md) tied to a commit, tax year and rule revision. Ask independent reviewers and at least three AI providers to calculate the same cases separately before seeing Freiberio's results, expected journals or each other's answers. Record assumptions, methods and year-specific primary sources.
+- [ ] Compare EÜR, UStVA and annual VAT field by field, tracing amounts, dates, rounding, exclusions and pending reviews back to individual transactions. Include foreign currency, depreciation, cancellations, refunds and amendments. Review the implementation and accounting history against the findings.
+- [ ] Invite public verification in English and German through the GitHub README and a page on the separate project website. Offer a single calculation someone can check without installing the app, links to full scenarios and a way to submit reproducible findings through issues or pull requests. Publish the evidence, review status and unresolved questions. Use fictional data only and keep security reports private.
+- [ ] Investigate discrepancies against primary sources, record decisions and add regression tests for confirmed errors. Keep uncertain treatments out of automatic totals. Model agreement cannot replace independent arithmetic checks or German tax professional review. Leave those release checks open if reviewers are unavailable.
+
 ### 3. Verify invoices and tax results
 
 - [ ] Arrange independent review with a German tax professional. Compare complete fictional years against the applicable forms and guidance, including cent rounding, VAT timing, foreign services, depreciation, year-end payments and exclusions. Resolve differences before enabling each year.
