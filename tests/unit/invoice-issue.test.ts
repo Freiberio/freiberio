@@ -141,6 +141,24 @@ test("issue accepts JSON without an optional logo but compares the submitted key
   );
 });
 
+test("a restored draft with a conflicting rate cannot consume an invoice number or bill time", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T12:00:00Z") });
+  const { data, request, i } = sample();
+  const approved = request();
+  // The totals still add up. Only the relationship between the saved
+  // rate and the amount for 3,601 seconds has changed.
+  i.lines[0].unitRateMinor = 6001;
+  const restored = parseWorkspaceBackup(data);
+  assert.deepEqual(restored.invoices, data.invoices);
+  assert.throws(
+    () => writeData(restored, "/api/invoices", approved),
+    /Check the invoice amounts and VAT treatment/,
+  );
+  assert.deepEqual(restored, data);
+  assert.equal(restored.businessProfile!.numbering, undefined);
+  assert.equal(restored.entries[0].status, "UNBILLED");
+});
+
 test("incomplete, stale and altered reviews cannot issue", () => {
   const { data, review, request, i, profile, customer, issue } = sample();
   const before = request();

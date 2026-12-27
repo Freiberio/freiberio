@@ -8,18 +8,79 @@ import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { chromium } from "playwright-core";
+import { chromium, type Page } from "playwright-core";
 import { switchLanguage } from "./language-browser";
 import { goToSection } from "./workspace-navigation";
 import { exampleBackup } from "../fixtures/workspace-backup";
-import { translator } from "../../src/lib/i18n";
-
+import { formatRate } from "../../src/lib/billing";
+import { translator, type Locale } from "../../src/lib/i18n";
+import type { WorkspaceBackup } from "../../src/lib/workspace-backup";
 import {
   generateRecoveryKey,
   importRecoveryKey,
   encryptWorkspace,
   decryptWorkspace,
 } from "../../src/lib/vault/crypto";
+
+/**
+ * Capture the silent repricing documented in docs/codebase-review.md. Update
+ * this check when users can review the difference before saving.
+ */
+async function checkRestoredDraft(
+  page: Page,
+  locale: Locale,
+  snapshot: () => Promise<WorkspaceBackup>,
+) {
+  const t = translator(locale);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const before = await snapshot();
+  const draft = before.invoices[0];
+  await goToSection(page, "/invoices");
+  await page
+    .locator(".invoice-list-total")
+    .getByText(formatRate(7142, "GBP", locale))
+    .waitFor();
+  await page
+    .getByRole("link", { name: t("Open draft {name}", { name: draft.clientName }) })
+    .click();
+  await page
+    .locator(".invoice-summary")
+    .getByText(formatRate(7144, "GBP", locale))
+    .waitFor();
+  assert.ok(await button(t("Save draft")).isDisabled());
+
+  await button(t("Review & issue")).click();
+  await page
+    .locator(".invoice-approval")
+    .getByText(t("Check the invoice amounts and VAT treatment."))
+    .waitFor();
+  assert.ok(await button(t("Issue invoice")).isDisabled());
+  await button(t("Back to draft")).click();
+  assert.deepEqual((await snapshot()).invoices[0], draft);
+
+  await page
+    .getByRole("textbox", { name: t("Notes (optional)"), exact: true })
+    .fill("Changed only the notes");
+  await button(t("Save draft")).click();
+  await page.getByText(t("Draft saved. Linked time remains Billable.")).waitFor();
+  const after = await snapshot();
+  assert.equal(after.invoices[0].totalMinor, 7144);
+  assert.equal(after.invoices[0].notes, "Changed only the notes");
+  assert.deepEqual(
+    after.businessProfile!.numbering,
+    before.businessProfile!.numbering,
+  );
+  assert.deepEqual(after.entries, before.entries);
+
+  // Release the same time entry for the ordinary staging and issue checks.
+  await button(t("Delete draft")).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: t("Delete draft") })
+    .click();
+  await page.waitForURL("**/invoices");
+}
 
 async function main() {
   const origin = new URL(process.env.BETTER_AUTH_URL!).origin;
@@ -61,8 +122,7 @@ async function main() {
       backup.businessProfile!.taxNumber = "123/456/78901";
       backup.clients[0].archived = false;
       backup.projects[0].archived = false;
-      backup.entries[0].invoiceLineId = null;
-      backup.invoices = [];
+      backup.invoices[0].lines[0].unitRateMinor = 6001;
       const secret = generateRecoveryKey();
       const key = await importRecoveryKey(secret);
       let stored = await encryptWorkspace(key, backup, {
@@ -112,6 +172,8 @@ async function main() {
       await fits();
       await button(t("Save billing defaults")).click();
       await page.getByText(t("Changes saved"), { exact: true }).waitFor();
+      await checkRestoredDraft(page, locale, () => decryptWorkspace(key, stored));
+
       // Exercise both ways to stage time. Reports is a tab under Time.
       await goToSection(page, locale === "en" ? "/tracker" : "/reports");
       await page
