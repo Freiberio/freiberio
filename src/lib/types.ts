@@ -141,7 +141,10 @@ export function localDate(value: Date) {
  * discard milliseconds or select the other offset in a repeated hour.
  */
 export function inputTimestamp(value: string, original?: string | null) {
-  return original && value === localInput(original)
+  // datetime-local omits ":00" for whole minutes. Restore just those zeroes
+  // for comparison so clearing non-zero seconds still counts as an edit.
+  const withSeconds = value.length === 16 ? `${value}:00` : value;
+  return original && withSeconds === localInput(original)
     ? original
     : new Date(value).toISOString();
 }

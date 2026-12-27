@@ -319,6 +319,21 @@ test("Undo keeps a new bill and its receipt but releases the bank payment", () =
   assert.deepEqual(fields(undone), []);
 });
 
+test("clearing a missing transaction conflicts even with the current ledger revision", () => {
+  const data = receivables([10000], [11900]);
+  const before = structuredClone(data);
+  assert.throws(
+    () => bankWrite(data, {
+      action: "classify",
+      bankId: crypto.randomUUID(),
+      revision: data.ledger!.revision,
+      entry: null,
+    }),
+    { status: 409, message: "This transaction changed. Reopen it and try again." },
+  );
+  assert.deepEqual(data, before);
+});
+
 test("instalments assign the rounding cent to its bank row and reopen after reversal", () => {
   const before = receivables([1679], [999, 999]);
   const [first, second] = before.transactions!;

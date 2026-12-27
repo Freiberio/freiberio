@@ -141,6 +141,36 @@ test("issue accepts JSON without an optional logo but compares the submitted key
   );
 });
 
+test("a restored draft with a conflicting rate cannot consume an invoice number or bill time", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T12:00:00Z") });
+  const { data, request, i } = sample();
+  const approved = request();
+  // The totals still add up. Only the relationship between the saved
+  // rate and the amount for 3,601 seconds has changed.
+  i.lines[0].unitRateMinor = 6001;
+  const restored = parseWorkspaceBackup(data);
+  assert.deepEqual(restored.invoices, data.invoices);
+  assert.throws(
+    () => writeData(restored, "/api/invoices", approved),
+    /Check the invoice amounts and VAT treatment/,
+  );
+  assert.deepEqual(restored, data);
+  assert.equal(restored.businessProfile!.numbering, undefined);
+  assert.equal(restored.entries[0].status, "UNBILLED");
+});
+
+test("issue waits for the exact end of linked work even when its service day is covered", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-01T11:00:00.999Z") });
+  const { data, issue } = sample();
+  const before = structuredClone(data);
+  assert.throws(issue, /work must have ended/);
+  assert.deepEqual(data, before);
+  t.mock.timers.tick(1);
+  const issued = issue();
+  assert.equal(issued.entries[0].status, "BILLED");
+  assert.ok(issued.invoices[0].issued);
+});
+
 test("incomplete, stale and altered reviews cannot issue", () => {
   const { data, review, request, i, profile, customer, issue } = sample();
   const before = request();

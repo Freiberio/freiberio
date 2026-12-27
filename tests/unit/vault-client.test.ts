@@ -326,6 +326,21 @@ test("typed local bank saves preserve command errors and send only encrypted wri
   const saved = await decryptWorkspace(key, JSON.parse(bodies[0]).envelope);
   assert.equal(saved.transactions![0].description, description);
 
+  // The import succeeded, but this row has never been classified. A clear
+  // must fail locally without publishing an empty edit to the vault.
+  const clear = await saveBankCommand({
+    action: "classify",
+    bankId: saved.transactions![0].id,
+    revision: saved.ledger!.revision,
+    entry: null,
+  });
+  assert.deepEqual(clear, {
+    ok: false,
+    status: 409,
+    error: "This transaction changed. Reopen it and try again.",
+  });
+  assert.equal(bodies.length, 1);
+
   const undo = {
     action: "undo",
     revision: 0,

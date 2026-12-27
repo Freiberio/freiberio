@@ -52,9 +52,11 @@ Read [broken graph cases](../tests/unit/workspace-backup.test.ts), [file bundle 
 
 ### 5. Price work and freeze an invoice · 35 min
 
+Start with a [32-day timer](codebase-review.md#editing-a-stopped-timer). Follow `EntryForm` in [forms.tsx](../src/components/forms.tsx) through [inputTimestamp](../src/lib/types.ts) to `edit-entry` in [vault/workspace.ts](../src/lib/vault/workspace.ts). Compare [timerSeconds and duration](../src/lib/validation.ts). In the [workspace tests](../tests/unit/vault-data.test.ts), explain why a future end can appear in the draft picker while Home shows no ready time.
+
 Read [billing.ts](../src/lib/billing.ts) for `effectiveRate`, [invoices.ts](../src/lib/invoices.ts) for `exactTrackedSeconds` and `lineAmount`, and [vat.ts](../src/lib/vat.ts) for `calculateVat`. Follow `invoicesWrite` in [vault/invoices.ts](../src/lib/vault/invoices.ts) through draft save, issue and adjustment. Compare [prepareDocument and checkDocument](../src/lib/invoice-issue.ts) with [prepareAdjustment](../src/lib/invoice-adjustment.ts). Skim the nested `issue` handler in [InvoiceReview](../src/components/invoice-review.tsx) and [renderInvoice](../src/lib/invoice-pdf.ts).
 
-Read [line arithmetic](../tests/unit/invoices.test.ts), [VAT cases](../tests/unit/vat.test.ts) and [issuance conflicts](../tests/unit/invoice-issue.test.ts). Pay particular attention to reuse of source time on replacements and [what counts as the same document](architecture.md#comparing-saved-records).
+Read [line arithmetic](../tests/unit/invoices.test.ts), [VAT cases](../tests/unit/vat.test.ts) and [issuance conflicts](../tests/unit/invoice-issue.test.ts). Compare the [notes-only saves](../tests/unit/vault-data.test.ts) with the [restored draft example](codebase-review.md#restored-draft-prices). Explain why the list and editor can show different totals before a save. Also check reuse of source time on replacements and [what counts as the same document](architecture.md#comparing-saved-records).
 
 - [ ] Find where a draft reserves time, where an issued snapshot fixes the language and number, and why a failed issue must leave both the number and time available in their prior state.
 
@@ -62,7 +64,7 @@ Read [line arithmetic](../tests/unit/invoices.test.ts), [VAT cases](../tests/uni
 
 Follow [Wise import](#1-import-a-wise-csv) and [invoice payment](#2-reconcile-a-credit-against-an-invoice). Read `bankWrite` and `applyChange` in [vault/bank.ts](../src/lib/vault/bank.ts). Follow `classifyTransaction` and `releasePersonalShare` in [bank-classifications.ts](../src/lib/vault/bank-classifications.ts) to see how a split changes the available balance. Skim the [command schemas](../src/lib/vault/bank-commands.ts) using the [command table](testing.md#bank-operation-regression-tests). Trace the revision from [beginBankChange](../src/lib/vault/bank-ledger.ts) through a stale retry and Undo in the [bank operation tests](../tests/unit/bank-operations.test.ts).
 
-Compare [initialBankTask, bankNavigation and classificationReview](../src/lib/bank-workflow.ts) with the [bank workflow tests](../tests/unit/bank-workflow.test.ts). Skim the [direct form](../src/components/direct-classification.tsx). Trace one Back action and one change to an existing personal share.
+Compare [initialBankTask, bankNavigation and classificationReview](../src/lib/bank-workflow.ts) with the [bank workflow tests](../tests/unit/bank-workflow.test.ts). Skim the [direct form](../src/components/direct-classification.tsx). Trace one Back action and one change to an existing personal share. Use the [repeated clear](codebase-review.md#clearing-a-missing-classification) to explain why an edit can fail even with the current revision.
 
 - [ ] Explain the difference between a duplicate, a suggested match, an allocated payment and a confirmed posting. Predict what reversing only the second allocation changes.
 

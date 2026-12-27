@@ -92,3 +92,22 @@ test("editing status preserves the original seconds and milliseconds", () => {
     original,
   );
 });
+
+test("a local field can omit zero seconds in the second occurrence of a repeated hour", () => {
+  const zone = process.env.TZ;
+  process.env.TZ = "Europe/Berlin";
+  try {
+    const later = "2026-10-25T01:03:00.789Z";
+    assert.equal(localInput(later), "2026-10-25T02:03:00");
+    assert.equal(inputTimestamp("2026-10-25T02:03", later), later);
+    assert.equal(inputTimestamp("2026-10-25T03:04", later), "2026-10-25T02:04:00.000Z");
+    // Deliberately changing non-zero seconds to zero is a real edit.
+    assert.equal(
+      inputTimestamp("2026-12-10T12:34", "2026-12-10T11:34:56.789Z"),
+      "2026-12-10T11:34:00.000Z",
+    );
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});

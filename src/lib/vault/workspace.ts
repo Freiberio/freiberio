@@ -12,7 +12,9 @@ import {
   clientSchema,
   projectSchema,
   startSchema,
+  timerSeconds,
   timerStartSchema,
+  timerTooLong,
   manualSchema,
   editSchema,
   idsSchema,
@@ -475,18 +477,14 @@ export function workspaceWrite(data: Snapshot, input: unknown) {
       const itemId = id(),
         entry = data.entries.find((e) => e.id === itemId && !e.endedAt);
       if (!entry) invalid("This timer has already been stopped.");
-      // The persisted start survives a locked tab. Use elapsed wall time
-      // and ensure even an immediate stop reopens as a one-second entry.
-      // The 31-day limit on manual edits does not apply when stopping.
-      entry.endedAt = new Date(
-        Math.max(Date.now(), Date.parse(entry.startedAt) + 1000),
-      ).toISOString();
-      entry.durationSeconds = Math.max(
-        1,
-        Math.floor(
-          (Date.parse(entry.endedAt) - Date.parse(entry.startedAt)) / 1000,
-        ),
-      );
+      // An immediate stop must reopen as a one-second entry. A restored
+      // timer may have outgrown the storage limit since its start was saved.
+      const start = Date.parse(entry.startedAt);
+      const end = Math.max(Date.now(), start + 1000);
+      const seconds = timerSeconds(start, end);
+      if (seconds === null) invalid(timerTooLong);
+      entry.endedAt = new Date(end).toISOString();
+      entry.durationSeconds = seconds;
       entry.updatedAt = timestamp;
       break;
     }
@@ -499,11 +497,12 @@ export function workspaceWrite(data: Snapshot, input: unknown) {
       project(fields.projectId, fields.projectId === entry.projectId);
       if (!fields.endedAt && entry.endedAt)
         invalid("Use the play button to start a new timer.");
-      if (!fields.endedAt && Date.parse(fields.startedAt) > Date.now())
-        invalid("A running timer must start in the past.");
+      if (!fields.endedAt) timerStartSchema.parse(fields.startedAt);
+      // Compare with the stored endpoints before applying the edit. The
+      // form's original values are only for detecting stale submissions.
       Object.assign(entry, fields, {
         durationSeconds: fields.endedAt
-          ? duration(fields.startedAt, fields.endedAt)
+          ? duration(fields.startedAt, fields.endedAt, new Date(timestamp), entry)
           : null,
         updatedAt: timestamp,
       });

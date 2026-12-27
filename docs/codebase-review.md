@@ -78,11 +78,46 @@ A lock cannot retract a PUT already sent. [Checking uncertain outcomes](#ownersh
 
 | Finding | Evidence and next check |
 | --- | --- |
-| **Clearing a missing classification reports success.** | Reproduced on 26 December 2026 through [bankWrite](../src/lib/vault/bank.ts). Send `classify` with `entry: null`, the current revision and a bank ID absent from the workspace. [classifyTransaction](../src/lib/vault/bank-classifications.ts) also accepts an existing row with no classification. Both return success and Undo, advance the revision and leave records and history unchanged. UI reachability is unverified. Decide whether a missing row should signal a conflict and whether a repeated clear should consume a revision. |
-| **Restored draft amounts can disagree with their own saved rate.** | Reproduced by changing only `unitRateMinor` from 6000 to 6001 on the first line of [exampleBackup](../tests/fixtures/workspace-backup.ts). [parseWorkspaceBackup](../src/lib/workspace-backup.ts) accepts 6002, while [lineAmount](../src/lib/invoices.ts) gives 6003 for 3,601 seconds. [checkDocument](../src/lib/invoice-issue.ts) checks issued lines more strictly. Define how to flag historical inconsistencies before editing or issuing. Cover [older drafts](../tests/unit/workspace-backup.test.ts) without silently repricing history. |
-| **A stopped timer can be too long to edit.** | Reproduced by starting 32 days back and stopping. [workspaceWrite](../src/lib/vault/workspace.ts) stores 2,764,800 seconds and the snapshot reopens. Changing only the description fails because [duration](../src/lib/validation.ts) caps manual entries and edits at 31 days. Separately, a two-hour manual entry ending one hour ahead adds 7,200 seconds to Reports and appears in the draft picker. [Home](../src/lib/vault/data.ts) shows zero ready and issue waits. Decide the long-timer policy and make the future-end distinction explicit in [workspace tests](../tests/unit/vault-data.test.ts). |
+| **Clearing a missing classification reported success.** | [P1.2 · Fixed 27 December 2026](#clearing-a-missing-classification). Reject a missing transaction or classification before publishing an empty edit. |
+| **Restored drafts can change price on a notes edit.** | [P1.1 findings](#restored-draft-prices) cover conflicting hourly rates and VAT. A [confirmation before repricing](development-backlog.md#2-preserve-accounting-history-and-resolve-corrections) is proposed. |
+| **A stopped timer could be too long to edit.** | [P1.3 · Fixed 27 December 2026](#editing-a-stopped-timer). Preserve recorded time through edits, check the storage limit and retain the existing treatment of future ends. |
 | **A second year needs more than a rules table.** | [accounting.ts](../src/lib/accounting.ts) re-exports 2026 functions. [summary](../src/lib/accounting/reporting.ts) uses the reporting calculator for review when a year lacks a worksheet. [Taxes](../src/components/taxes.tsx) reads help and descriptions from `reportingRules`. [Exchange data](../src/lib/exchange.ts) fixes the URL, title and month keys to 2026. Test two years side by side, including old confirmations, January rent attributed to December, field help and missing rates. Follow [adding a tax year](accounting.md#adding-a-tax-year). |
 | **Capacity is unmeasured.** | [refresh](../src/lib/vault/client.ts) fetches a whole envelope even at an unchanged revision. The workspace polls every 30 seconds and [Home](../src/components/home-dashboard.tsx) has a 60-second refresh. A bank save clones and validates a graph, then serializes and encrypts it. The [64 MiB plaintext](../src/lib/workspace-backup.ts) and [90 MiB request](../src/lib/vault/format.ts) limits do not establish comfortable use. Measure bytes, peak memory and latency with the [planned stress data](tax-year-testing.md#planned-stress-tests) before changing persistence. |
+
+### Restored draft prices
+
+**P1.1 · Reproduced 27 December 2026. Behaviour unchanged.** Starting with a fresh [version 1 fixture](../tests/fixtures/workspace-backup.ts) for each case, change one field on the first draft line. Leave the stored amounts intact. These examples demonstrate how the app handles an existing discrepancy. They do not establish how often one occurs or that normal draft creation produces one.
+
+| Changed field | Net, VAT and total on restore | After changing only the notes and saving |
+| --- | --- | --- |
+| Hourly rate from £60.00 to £60.01 | £60.02 + £11.40 = £71.42 | £60.03 + £11.41 = £71.44 |
+| VAT rate from 19% to 16% | £60.02 + £11.40 = £71.42 | £60.02 + £9.60 = £69.62 |
+
+[Restore](../src/lib/workspace-backup.ts) checks that the saved line amounts add up to the draft totals. The [invoice list](../src/components/invoices.tsx) shows those totals. The editor and [draft save](../src/lib/vault/invoices.ts) recalculate from the line inputs. In the first case, [pricing 3,601 seconds](../src/lib/invoices.ts) changes the rounded net by one penny. [VAT on that net](../src/lib/vat.ts) also rounds up by a penny.
+
+**Where the figures first diverged.** Both examples already contained a mismatch before export. JSON restore and encryption round trips preserved it. The original £71.42 draft stayed unchanged even after changing business, client and project rate defaults. Saving consistent inputs from the outset also kept the £71.44 and £69.62 totals stable.
+
+In a one-off check, 1,785 fresh drafts kept their line amounts and totals through local save, JSON restore, encryption, decryption and a notes-only save. The check covered 17 currencies, six tracked durations and one manual quantity, five rates including zero, and VAT unset, 7% or 19%. We found no creation path that produced the mismatch in those cases. Its origin in any historical draft remains unknown.
+
+The [browser test](../tests/browser/invoice-browser.ts) checks the first case on English desktop and German mobile. Opening the draft and returning from review preserves the saved amounts. Review blocks issue, but saving a notes edit writes the recalculated total. The [issue test](../tests/unit/invoice-issue.test.ts) verifies that an earlier approval cannot consume a number or bill the linked time. The [save tests](../tests/unit/vault-data.test.ts) record both discrepancies.
+
+**Follow-up.** The stored figures alone cannot identify which value is correct. The [proposed safeguard](development-backlog.md#2-preserve-accounting-history-and-resolve-corrections) would let the user review the difference before saving. Update the tests that reproduce repricing when the safeguard is implemented.
+
+### Clearing a missing classification
+
+**P1.2 · Fixed 27 December 2026.** A `classify` command with `entry: null` and the current ledger revision used to succeed even if the transaction or its classification was missing. The revision advanced and a new Undo replaced the previous one without changing any records or history. The [drawer](../src/components/bank-tax.tsx) only offers Clear for a saved classification. The failure was reproduced through the local command.
+
+[classifyTransaction](../src/lib/vault/bank-classifications.ts) now treats a missing target as a stale edit. [Bank operation tests](../tests/unit/bank-operations.test.ts) cover an absent transaction. The [vault client test](../tests/unit/vault-client.test.ts) checks that clearing a never-classified row returns a local 409 without a PUT. The [refund test](../tests/unit/invoice-refunds.test.ts) clears a real link, retries at the new revision and verifies that the first Undo still restores the credit allocation.
+
+### Editing a stopped timer
+
+**P1.3 · Fixed 27 December 2026.** A 32-day timer stopped and reopened with 2,764,800 seconds, but changing its description failed the manual 31-day limit. [workspaceWrite](../src/lib/vault/workspace.ts) now supplies the saved entry to [duration](../src/lib/validation.ts). Only an exact match on both timestamps preserves a longer interval. Changing either endpoint requires a span of at most 31 elapsed days. This keeps all recorded seconds without splitting the work or relaxing manual entry limits. Linked time remains protected.
+
+The [browser test](../tests/browser/timer-browser.ts) uses the **second** 02:03 in Berlin on 25 October 2026. A local field can omit zero seconds. Previously, parsing it again could move the start an hour earlier and lose milliseconds. [inputTimestamp](../src/lib/types.ts) recognises both representations of the unchanged time. [Validation tests](../tests/unit/validation.test.ts) also cover deliberately clearing non-zero seconds.
+
+An extreme backdate could start a timer that failed on Stop with a generic backup error. The [format](../src/lib/workspace-backup.ts) holds up to 2,147,483,647 whole seconds. Start and Stop now check that limit. If a running timer exceeds it, correct its start and stop it again. [Workspace tests](../tests/unit/vault-data.test.ts) check the last valid millisecond and recovery after restore.
+
+**Future ends remain intentional.** At 10:00, a Billable entry from 09:00 to 11:00 contributes 7,200 seconds to Reports and can enter a draft. [Home](../src/lib/vault/data.ts) counts it as ready at 11:00 only if still unreserved. [Issue](../tests/unit/invoice-issue.test.ts) waits until the end even when the approved service dates cover the work.
 
 ## P2 · Improve readability in small, tested steps
 

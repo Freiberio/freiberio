@@ -9,6 +9,7 @@ import { exampleBackup } from "../fixtures/workspace-backup";
 import { readData, writeData } from "../../src/lib/vault/data";
 import {
   parseWorkspaceBackup,
+  readWorkspaceBackup,
   type WorkspaceBackup,
 } from "../../src/lib/workspace-backup";
 import { linesFromEntries, type Candidate } from "../../src/lib/invoices";
@@ -249,6 +250,137 @@ test("timers can be backdated and adjusted without changing other fields", (t) =
   assert.equal(h.data.entries[1].startedAt, "2026-12-14T10:00:00.000Z");
 });
 
+test("a stopped 32-day timer keeps its exact interval through restore and a description edit", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00.789Z") });
+  const { h, project } = populated();
+  const start = {
+    action: "start",
+    projectId: project.id,
+    description: "Long timer",
+    status: "UNBILLED",
+    startedAt: "2026-11-01T10:00:00.789Z",
+  };
+  h.write("workspace", start);
+  const id = h.data.entries[0].id;
+  h.write("workspace", { action: "stop", id });
+  const stopped = h.data.entries[0];
+  assert.equal(stopped.durationSeconds, 2_764_800);
+  assert.equal(stopped.endedAt, "2026-12-03T10:00:00.789Z");
+
+  const restored = harness(readWorkspaceBackup(JSON.stringify(h.data)));
+  t.mock.timers.tick(1000);
+  const change = {
+    ...start,
+    action: "edit-entry",
+    id,
+    endedAt: stopped.endedAt,
+    description: "Corrected description",
+  };
+  restored.write("workspace", change);
+  assert.deepEqual(restored.data.entries[0], {
+    ...stopped,
+    description: change.description,
+    updatedAt: new Date().toISOString(),
+  });
+
+  // Neither a claimed original nor an equal duration at different dates
+  // makes a new interval eligible for the saved timer's exception.
+  const before = structuredClone(restored.data);
+  const shifted = {
+    ...change,
+    startedAt: "2026-10-31T10:00:00.789Z",
+    endedAt: "2026-12-02T10:00:00.789Z",
+  };
+  for (const command of [
+    { ...start, action: "manual", endedAt: stopped.endedAt },
+    { ...shifted, original: shifted },
+    { ...change, startedAt: "2026-11-02T10:00:00.788Z" },
+    { ...change, endedAt: "2026-12-02T10:00:00.790Z" },
+  ]) {
+    assert.throws(() => restored.write("workspace", command), /at most 31 days/);
+    assert.deepEqual(restored.data, before);
+  }
+  restored.write("workspace", { ...change, startedAt: "2026-11-02T10:00:00.789Z" });
+  assert.equal(restored.data.entries[0].durationSeconds, 31 * 86400);
+});
+
+test("the timer storage limit rejects impossible starts and leaves an old timer correctable", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
+  const { h, project } = populated();
+  const start = {
+    action: "start",
+    projectId: project.id,
+    description: "Long running timer",
+    status: "UNBILLED",
+  };
+  // The format stores whole seconds. The final 999 ms still fit.
+  const maxSeconds = 2_147_483_647;
+  const earliest = new Date(Date.now() - maxSeconds * 1000 - 999).toISOString();
+  const tooEarly = new Date(Date.parse(earliest) - 1).toISOString();
+  const error = /Choose a later start time/;
+  assert.throws(() => h.write("workspace", { ...start, startedAt: tooEarly }), error);
+  h.write("workspace", { ...start, startedAt: earliest });
+  const { id } = h.data.entries[0];
+  assert.throws(() => h.write("workspace", { action: "set-start", id, startedAt: tooEarly }), error);
+  assert.throws(() => h.write("workspace", {
+    ...start, action: "edit-entry", id, startedAt: tooEarly, endedAt: null,
+  }), error);
+  const atLimit = harness(h.data);
+  atLimit.write("workspace", { action: "stop", id });
+  assert.equal(atLimit.data.entries[0].durationSeconds, maxSeconds);
+
+  t.mock.timers.tick(1);
+  const before = structuredClone(h.data);
+  const restored = harness(readWorkspaceBackup(JSON.stringify(before)));
+  assert.throws(() => restored.write("workspace", { action: "stop", id }), error);
+  assert.deepEqual(restored.data, before);
+  const startedAt = new Date(Date.now() - 60000).toISOString();
+  restored.write("workspace", { action: "set-start", id, startedAt });
+  restored.write("workspace", { action: "stop", id });
+  assert.equal(restored.data.entries[0].durationSeconds, 60);
+});
+
+test("Reports and draft selection include future ends while Home waits for the end instant", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-14T10:00:00Z") });
+  const { h, client, project } = populated();
+  const interval = {
+    ...manual(project.id),
+    startedAt: "2026-12-14T09:00:00Z",
+    endedAt: "2026-12-14T11:00:00Z",
+  };
+  h.write("workspace", interval);
+  const report = await h.read("workspace").json();
+  assert.equal(report.groups[0]._sum.durationSeconds, 7200);
+  const { entries } = await h.read(`invoices?view=entries&client=${client.id}`).json();
+  assert.equal(entries[0].durationSeconds, 7200);
+  const home = (workspace = h) =>
+    workspace.read("dashboard?" + new URLSearchParams(dashboardPeriod(new Date()))).json();
+  assert.deepEqual((await home()).readyToInvoice, { count: 0, seconds: 0 });
+
+  // A reservation also excludes time from Home. Check the clock boundary
+  // on the unreserved snapshot and save the draft on a separate copy.
+  const draft = harness(h.data);
+  draft.write("invoices", {
+    action: "save",
+    clientId: client.id,
+    currencyCode: "GBP",
+    lines: linesFromEntries(entries, "ENTRY"),
+  });
+  assert.equal(draft.data.invoices[0].lines[0].trackedSeconds, 7200);
+  assert.throws(
+    () => draft.write("workspace", {
+      ...interval,
+      action: "edit-entry",
+      id: draft.data.entries[0].id,
+      description: "Already reserved",
+    }),
+    /Remove this time from its invoice draft/,
+  );
+  t.mock.timers.tick(3600_000);
+  assert.deepEqual((await home()).readyToInvoice, { count: 1, seconds: 7200 });
+  assert.deepEqual((await home(draft)).readyToInvoice, { count: 0, seconds: 0 });
+});
+
 test("future ends count in full and non-billable reports filter entries, totals and CSV", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-14T10:00:00Z") });
   const { h, client, project } = populated();
@@ -279,6 +411,50 @@ test("future ends count in full and non-billable reports filter entries, totals 
   assert.doesNotMatch(csv, /Billable work/);
   const candidates = await h.read(`invoices?view=entries&client=${client.id}`).json();
   assert.deepEqual(candidates.entries.map((e: Candidate) => e.description), ["Billable work"]);
+});
+
+// Capture the current discrepancy until the draft save prompts for review.
+// A notes edit supplies no replacement price or VAT amount.
+test("a notes-only save currently reprices a restored draft whose saved rate and amount disagree", () => {
+  const backup = exampleBackup();
+  backup.invoices[0].lines[0].unitRateMinor = 6001;
+  const h = harness(readWorkspaceBackup(JSON.stringify(backup)));
+  const draft = h.data.invoices[0];
+  assert.deepEqual(draft, backup.invoices[0]);
+  assert.equal(draft.subtotalMinor, 6002);
+  assert.equal(draft.vatMinor, 1140);
+  assert.equal(draft.totalMinor, 7142);
+
+  // £60.01 per hour for 3,601 seconds rounds to £60.03. The extra penny
+  // also moves 19% VAT from £11.40 to £11.41.
+  const command = { ...edit(draft), notes: "Updated notes" };
+  h.write("invoices", command);
+  const saved = h.data.invoices[0];
+  assert.equal(saved.lines[0].unitRateMinor, 6001);
+  assert.equal(saved.subtotalMinor, 6003);
+  assert.equal(saved.vatMinor, 1141);
+  assert.equal(saved.totalMinor, 7144);
+  assert.equal(saved.lines[0].trackedSeconds, 3601);
+  assert.equal(h.data.entries[0].invoiceLineId, draft.lines[0].id);
+  assert.equal(draft.totalMinor, 7142);
+});
+
+test("a notes-only save currently recalculates conflicting VAT even when the net line agrees", () => {
+  const backup = exampleBackup();
+  // The historical percentage is readable. Its stored VAT is still £11.40,
+  // the amount from the original 19% fixture.
+  backup.invoices[0].lines[0].vatRateBasisPoints = 1600;
+  const h = harness(readWorkspaceBackup(JSON.stringify(backup)));
+  const draft = h.data.invoices[0];
+  assert.equal(draft.vatMinor, 1140);
+  assert.equal(draft.totalMinor, 7142);
+
+  h.write("invoices", { ...edit(draft), notes: "Updated notes" });
+  const saved = h.data.invoices[0];
+  assert.equal(saved.lines[0].vatRateBasisPoints, 1600);
+  assert.equal(saved.subtotalMinor, 6002);
+  assert.equal(saved.vatMinor, 960);
+  assert.equal(saved.totalMinor, 6962);
 });
 
 test("browser invoices preserve exact seconds, VAT snapshots, reservations, stale-version protection and release", async () => {

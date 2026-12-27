@@ -31,6 +31,7 @@
 
 ### 2. Preserve accounting history and resolve corrections
 
+- [ ] Protect [restored drafts with conflicting prices](codebase-review.md#restored-draft-prices). Compare stored line amounts with the result of pricing the original inputs. Show the affected lines and the saved and recalculated net, VAT and total. Require confirmation before overwriting them, even on a notes-only save. Let users cancel without losing their edits. Keep [older backups](../tests/unit/workspace-backup.test.ts) readable without automatic repairs and retain strict issue checks. Test both languages and ensure consistent drafts save without a prompt.
 - [ ] Record who changed what, when and why, with prior versions and links to supporting evidence. Cover imports, expenses, payments, valuations, allocations, evidence, undo and reversals. Provide a readable history inside the encrypted workspace. Review traceability with a qualified adviser against [§ 146 AO](https://www.gesetze-im-internet.de/ao_1977/__146.html).
 - [x] Preserve [street corrections](accounting.md#what-changes-after-a-correction) without blocking the annual VAT balance.
 - [x] Track partial and full [EUR refunds](accounting.md#matching-a-customer-refund) against customer credit and show the remaining balance.
