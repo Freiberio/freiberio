@@ -1,6 +1,6 @@
 /**
- * @file Run dated settings checks in the bank browser suite. Verify that profile
- * changes are interpreted in the selected historical period.
+ * @file Check Settings navigation, locked account access and dated profile
+ * changes with the fictional bank browser fixture.
  */
 
 import assert from "node:assert/strict";
@@ -9,6 +9,44 @@ import { translator, type Locale, type Message } from "../../src/lib/i18n";
 import { profileOn } from "../../src/lib/profile-history";
 import type { WorkspaceBackup } from "../../src/lib/workspace-backup";
 import { goToSection } from "./workspace-navigation";
+
+/** Exercise the shared Settings tabs and the same account URL in a locked tab. */
+async function checkAccountTab(page: Page, locale: Locale) {
+  const t = translator(locale);
+  const tabs = page.getByRole("navigation", { name: t("Settings"), exact: true });
+  const account = tabs.getByRole("link", { name: t("Account access"), exact: true });
+  await tabs.waitFor();
+  assert.deepEqual(await tabs.locator("a").allTextContents(), [
+    t("Business profile"), t("Account access"), t("Backups"),
+  ]);
+  assert.equal(await page.locator('.sidebar a[href="/account"]').count(), 0);
+
+  await goToSection(page, "/account");
+  await page.locator(".main-content .account-password-form").waitFor();
+  await page.getByRole("heading", { name: t("Passkeys"), exact: true }).waitFor();
+  assert.equal(await account.getAttribute("aria-current"), "page");
+  const activeSection = page.locator('.sidebar .nav-item[aria-current="location"]');
+  assert.equal(await activeSection.getAttribute("href"), "/business-profile");
+  assert.equal(await page.locator(".language-switcher").count(), 1);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  if (process.env.BANK_TEST_SCREENSHOTS)
+    await page.screenshot({ path: "/tmp/freiberio-account-" + locale + ".png", fullPage: true });
+
+  const locked = await page.context().newPage();
+  try {
+    await locked.goto(page.url() + "?next=%2Freports");
+    await locked.locator(".encryption-gate .account-password-form").waitFor();
+    assert.equal(await locked.locator(".app-shell").count(), 0);
+    const resume = locked.getByRole("link", { name: t("Go to your workspace") });
+    assert.equal(await resume.getAttribute("href"), "/reports");
+  } finally {
+    await locked.close();
+  }
+
+  await goToSection(page, "/backups");
+  await page.locator(".workspace-backups").waitFor();
+  await goToSection(page, "/business-profile");
+}
 
 // BANK_TEST_HISTORY=1 node --import tsx tests/browser/bank-browser.ts
 export async function checkSettingsHistory(
@@ -24,6 +62,7 @@ export async function checkSettingsHistory(
   const effective = field("effectiveFrom");
   await page.locator(".bank-row").first().waitFor();
   await goToSection(page, "/business-profile");
+  await checkAccountTab(page, locale);
   const scope = page.locator(".profile-panel .business-scope");
   const checkScope = async () => {
     assert.match(await scope.innerText(), /Freiberufler.*EÜR/);
@@ -35,6 +74,12 @@ export async function checkSettingsHistory(
   await page.getByLabel(t("Professional or practice name (optional)"), { exact: true }).waitFor();
   await effective.fill("2026-07-01");
   await field("city").fill("Hamburg");
+  page.once("dialog", async (dialog) => {
+    assert.equal(dialog.message(), t("Discard unsaved business profile changes?"));
+    await dialog.dismiss();
+  });
+  await page.locator('.workspace-tabs a[href="/account"]').click();
+  assert.equal(await field("city").inputValue(), "Hamburg");
   await save("Save business details");
   await effective.fill("2026-06-30");
   assert.equal(await field("city").inputValue(), "Berlin");

@@ -1,6 +1,6 @@
 /**
- * @file Collect browser evidence and check drawer layouts and backup reminders using
- * fictional records from the bank suite.
+ * @file Collect workspace screenshots in both themes and check drawer layouts and
+ * backup reminders using fictional records from the bank suite.
  */
 
 import assert from "node:assert/strict";
@@ -134,10 +134,28 @@ export async function captureUX(
       "drawer frame " + JSON.stringify(page.viewportSize()),
     );
   }
+  const themes = narrow
+    ? (["light", "dark"] as const)
+    : (["dark", "light"] as const);
+
+  /** Keep the original screenshot names and compare the same view in the other scheme. */
+  async function bothThemes(name: string, selector: string) {
+    await shot(name, selector);
+    for (const colorScheme of themes) {
+      await page.emulateMedia({ colorScheme });
+      await page.locator('html[data-theme="' + colorScheme + '"]').waitFor();
+      if (colorScheme === themes[0]) {
+        const alternate = name + "-" + colorScheme;
+        await shot(alternate, selector);
+        assert.deepEqual(metrics[alternate], metrics[name], name + " layout changed with theme");
+      }
+    }
+  }
+
   const row = page.getByRole("rowgroup", { name: "Cloud hosting" });
   const dialog = page.locator("dialog").last();
   await row.waitFor();
-  await shot("bank", ".bank-line");
+  await bothThemes("bank", ".bank-line");
   const trigger = row.locator("[aria-haspopup=menu]");
   await trigger.click();
   await shot("menu", "[role=menu]:visible");
@@ -185,9 +203,6 @@ export async function captureUX(
   await dialog.waitFor({ state: "hidden" });
   assert.ok(await paper.evaluate((el) => el === document.activeElement));
   const original = page.viewportSize()!;
-  const themes = narrow
-    ? (["light", "dark"] as const)
-    : (["dark", "light"] as const);
   for (const colorScheme of themes) {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.locator('html[data-theme="' + colorScheme + '"]').waitFor();
@@ -234,13 +249,18 @@ export async function captureUX(
     ["tracker", ".tracker-summary"],
     ["clients", ".client-list"],
     ["projects", ".project-grid"],
+    ["business-profile", ".profile-panel"],
     ["backups", ".workspace-backups .button.primary"],
   ]) {
     if (route === "backups") {
       await page.locator(".backup-reminder").click();
       await page.locator("#download-encrypted-backup:focus").waitFor();
     } else await routeTo("/" + route);
-    await shot(route || "home", selector);
+    await bothThemes(route || "home", selector);
+    if (route === "reports" && await page.locator(".project-breakdown").count()) {
+      await page.locator(".project-breakdown summary").click();
+      await bothThemes("chart", ".bar-track");
+    }
   }
 
   if (!narrow) await verifyBackups(page, locale, owner, dir);

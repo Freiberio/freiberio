@@ -1,5 +1,5 @@
 /**
- * @file Unlocked workspace coordinator. WorkspacePage keys this shell by
+ * @file Unlocked workspace coordinator. WorkspacePage and AccountPage key this shell by
  * destination. Share a view and dialog selection across the active screen,
  * header and sidebar. See docs/architecture.md#workspace-screens.
  */
@@ -126,6 +126,8 @@ export function WorkspaceApp({
             />
           );
         return <Expenses data={finance} refresh={refresh} />;
+      case "account":
+        return children;
       case "backups":
         return <WorkspaceBackups owner={user.email} />;
       case "invoices":

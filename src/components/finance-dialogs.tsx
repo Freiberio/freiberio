@@ -188,7 +188,7 @@ export function useFinanceDialogs(
   };
   const feedback =
     last && data.ledger.revision >= last.undo.revision ? (
-      <div className="finance-feedback" role="status">
+      <div className={stale ? "finance-feedback stale" : "finance-feedback"} role="status">
         <span>
           {stale ? t(undoConflict) : t(last.notice ?? "Changes saved.")}
         </span>

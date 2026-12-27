@@ -365,7 +365,7 @@ export function Bank({
       {!transactions ? (
         <p role="status">{t("Loading…")}</p>
       ) : !transactions.length ? (
-        <section className="home-card home-earnings bank-empty">
+        <section className="home-card bank-empty">
           <div className="bank-symbol">
             <Landmark size={32} aria-hidden />
           </div>
@@ -430,7 +430,7 @@ export function Bank({
                 </div>
               );
             })}
-            <div className="home-card home-earnings">
+            <div className={outstanding.length ? "home-card needs-classification" : "home-card"}>
               <h2>
                 <CircleDashed size={19} aria-hidden />
                 {t("Needs classification")}

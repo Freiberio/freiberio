@@ -14,7 +14,7 @@ Passkeys are bound to the hostname in `BETTER_AUTH_URL`. The expected WebAuthn o
 
 Verified accounts support both password and passkey sign-in. Better Auth hashes passwords with its default salted scrypt implementation. Passwords must contain 15–128 characters; spaces and password-manager paste/autofill are supported. These passwords reach the authentication server over HTTPS and have no role in workspace encryption.
 
-Open **Account access / Kontozugang** to set an initial password or change an existing one. Initial setup requires an authoritative session created within the last ten minutes and a verified account email. Concurrent setup requests are serialized and an existing password cannot be overwritten through this endpoint. Changes also require the current password and a fresh sign-in. Successful setup/change revokes other sessions. Sign in again through the usual workspace sign-out flow if your session is too old.
+Open **Settings → Account access** or **Einstellungen → Kontozugang** to set an initial password or change an existing one. Initial setup requires an authoritative session created within the last ten minutes and a verified account email. Concurrent setup requests are serialized and an existing password cannot be overwritten through this endpoint. Changes also require the current password and a fresh sign-in. Successful setup/change revokes other sessions. Sign in again through the usual workspace sign-out flow if your session is too old.
 
 **Forgot your account password?** sends a ten-minute, single-use reset link only to a verified account address. Unknown and unverified addresses receive the same generic response; unverified accounts receive no usable reset token. This does not guarantee identical network timings. Reset identifiers are hashed in the verification table. The link carries its token in a fragment, which is read into browser memory and removed from the address bar; the token is submitted in the reset POST body. It is not put in HTTP request URLs or referrers. Reloading after it is cleared requires reopening the original email link. A successful reset atomically consumes the token, changes/creates the password and revokes all sessions. Other pending password reset tokens are also removed. It does not sign you in automatically. Expired and reused links fail.
 
@@ -57,11 +57,11 @@ Account creation requires a link issued under the current confirmation policy. B
 
 Email recovery grants account access and the ability to replace data, not decryption of existing data. Anyone controlling that mailbox can recover the account, so protect it appropriately. If every encryption key is also lost, use the separate explicit plaintext-backup replacement flow; see [backups](backups.md). No staff key recovery or escrow exists.
 
-Adding or removing passkeys requires a sign-in within the last ten minutes. If a session is older, go to the workspace, sign out there (also available on the locked screen), and sign in again before changing passkeys. The account page has no test-sign-in, sign-in-again or sign-out buttons. Removal also requires a verified email and configured delivery, so removing the final passkey leaves an independent way back in. Removing a passkey does not by itself revoke existing sessions; email recovery revokes other sessions.
+Adding or removing passkeys requires a sign-in within the last ten minutes. If a session is older, go to the workspace, sign out there (also available on the locked screen), and sign in again before changing passkeys. The standalone account page has no sign-out button. Removal also requires a verified email and configured delivery, so removing the final passkey leaves an independent way back in. Removing a passkey does not by itself revoke existing sessions; email recovery revokes other sessions.
 
 Multiple passkeys remain supported so a separate authenticator can serve as a backup; see [MDN's guidance on multiple passkeys](https://developer.mozilla.org/en-US/docs/Web/Security/Authentication/Passkeys#creating_multiple_passkeys). Adding a passkey requires no name. Existing labels are preserved and creation dates are shown; labels are readable account metadata.
 
-**Go to your workspace** remains available even when no passkey is registered, so recovery users are not trapped on account settings. It navigates to the existing encryption gate; it does not unlock data or bypass mandatory encryption setup.
+While the workspace is locked, the standalone account page offers **Go to your workspace** even without a passkey. This opens the usual unlock or setup screen.
 
 ## Email delivery
 
@@ -84,7 +84,7 @@ Better Auth limits requests per IP in process memory. Verify which proxy supplie
 - `scripts/reset-owner-password.ts`: private terminal reset for a sole verified owner.
 - `src/lib/auth-mail.ts` and `src/lib/smtp.ts`: local Mailpit or configured SMTP delivery with safe errors and bilingual text. The standalone `npm run smtp:check` uses the same transport.
 - `src/lib/auth-policy.ts`: recovery eligibility, language selection and safe account return paths.
-- `src/components/sign-in.tsx`, `src/components/account-access.tsx`, `/account`: sign-in and account management. The account page is available while the vault is locked and contains no business data.
+- `src/components/sign-in.tsx`, `src/components/account-access.tsx`, `/account`: sign-in and account management. The same account form is available in Settings and on a standalone page without business data while locked.
 - `Passkey` is an additive table; encryption payloads are untouched. Credential IDs are stored up to 768 base64url characters with a unique index and exact case-sensitive verification in application code. Unsupported longer IDs fail explicitly; no truncation occurs. Passkey counters use MySQL unsigned 32-bit integers.
 
 See [testing](testing.md#checks-without-a-database) for registration policy and bilingual form checks without a database. The commands below run on the host with the existing local DDEV site. The browser suite requires Brave or another installed Chromium executable.

@@ -1,6 +1,6 @@
 /**
- * @file Check project colour assignment and contrast against the application
- * surfaces. Include custom stored colours as well as presets.
+ * @file Check the shared theme's contrast and project colour assignment.
+ * Include custom stored colours as well as presets and chart bars.
  */
 
 import assert from "node:assert/strict";
@@ -13,6 +13,20 @@ import {
 } from "../../src/lib/project-colors";
 import { projectSchema } from "../../src/lib/validation";
 
+const css = readFileSync(new URL("../../src/app/globals.css", import.meta.url), "utf8");
+
+/** Resolve the palette's hex pairs and token aliases in the requested scheme. */
+function color(name: string, scheme: "light" | "dark"): string {
+  const declaration = css.match(new RegExp("--" + name + ":\\s*([^;]+);"))?.[1];
+  assert.ok(declaration, "Missing theme token --" + name);
+  const pair = declaration.match(/^light-dark\(([^,]+),\s*(.+)\)$/);
+  const value = pair ? pair[scheme === "light" ? 1 : 2] : declaration;
+  const alias = value.match(/^var\(--([\w-]+)\)$/);
+  if (alias) return color(alias[1], scheme);
+  assert.match(value, /^#[0-9a-f]{6}$/i);
+  return value;
+}
+
 function luminance(hex: string) {
   const [r, g, b] = hex.slice(1).match(/../g)!.map((part) => {
     const channel = parseInt(part, 16) / 255;
@@ -21,20 +35,37 @@ function luminance(hex: string) {
   return r * 0.2126 + g * 0.7152 + b * 0.0722;
 }
 
+function assertContrast(ink: string, background: string, minimum = 4.5) {
+  const a = luminance(ink), b = luminance(background);
+  const contrast = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  assert.ok(contrast >= minimum, `${ink} on ${background}: ${contrast.toFixed(2)}:1`);
+}
+
 function assertReadable(shades: { light: string; dark: string }) {
-  const css = readFileSync(new URL("../../src/app/globals.css", import.meta.url), "utf8");
-  for (const surface of ["bg", "panel", "raised"]) {
-    const match = css.match(
-      new RegExp(`--${surface}: light-dark\\((#[0-9a-f]{6}), (#[0-9a-f]{6})\\)`),
-    )!;
-    assert.ok(match, `${surface} theme colours`);
-    for (const [ink, background] of [[shades.light, match[1]], [shades.dark, match[2]]]) {
-      const a = luminance(ink), b = luminance(background);
-      const contrast = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-      assert.ok(contrast >= 4.5, `${ink} on ${background}: ${contrast.toFixed(2)}:1`);
-    }
+  for (const scheme of ["light", "dark"] as const) {
+    for (const surface of ["bg", "panel", "raised"])
+      assertContrast(shades[scheme], color(surface, scheme));
+    assertContrast(shades[scheme], color("line", scheme), 3);
   }
 }
+
+test("theme text, status messages, controls and focus rings meet AA in both schemes", () => {
+  for (const scheme of ["light", "dark"] as const) {
+    const token = (name: string) => color(name, scheme);
+    for (const surface of ["bg", "sidebar", "panel", "raised", "field", "accent-soft"]) {
+      for (const ink of ["text", "label", "muted", "hint", "accent-text", "attention", "positive", "danger"])
+        assertContrast(token(ink), token(surface));
+      for (const indicator of ["accent", "field-line", "secondary-text"])
+        assertContrast(token(indicator), token(surface), 3);
+    }
+    for (const status of ["attention", "positive", "danger"])
+      assertContrast(token(status), token(status + "-bg"));
+    for (const fill of ["accent", "accent-hover", "accent-pressed"])
+      assertContrast(token("accent-ink"), token(fill));
+    assertContrast(token("danger-ink"), token("danger"));
+    assertContrast(token("accent"), token("line"), 3);
+  }
+});
 
 test("all 12 project colours have readable contrast on both themes' surfaces", () => {
   assert.equal(PROJECT_COLORS.length, 12);

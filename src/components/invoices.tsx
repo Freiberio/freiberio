@@ -670,7 +670,7 @@ export function Invoices({
                         )}
                       </strong>
                       {!!invoice.credit && (
-                        <small>
+                        <small className="warning-text">
                           {t("Credit to resolve")} ·{" "}
                           {formatRate(invoice.credit, invoice.currencyCode)}
                         </small>
@@ -685,7 +685,7 @@ export function Invoices({
                         </small>
                       )}
                       {invoice.totalMinor == null && (
-                        <small>{t("Before VAT · VAT not set")}</small>
+                        <small className="warning-text">{t("Before VAT · VAT not set")}</small>
                       )}
                     </div>
                     <div className="invoice-actions">
@@ -765,7 +765,7 @@ export function Invoices({
                     <RefreshCw size={17} />
                   </button>
                   <button
-                    className="icon-button"
+                    className="icon-button danger"
                     type="button"
                     aria-label={t("Delete draft")}
                     disabled={busy}
@@ -989,7 +989,7 @@ export function Invoices({
                                   <span>
                                     {formatDuration(entry.durationSeconds)}
                                   </span>
-                                  <small>
+                                  <small className={entry.hourlyRateMinor == null ? "warning-text" : undefined}>
                                     {entry.hourlyRateMinor == null
                                       ? t("Rate required")
                                       : t("{rate} / hour", {
@@ -1194,7 +1194,7 @@ export function Invoices({
                       </div>
                       <button
                         type="button"
-                        className="icon-button invoice-remove-line"
+                        className="icon-button danger invoice-remove-line"
                         aria-label={t("Remove line {number}", {
                           number: index + 1,
                         })}
@@ -1275,7 +1275,7 @@ export function Invoices({
                   {total == null ? "—" : formatRate(total, editor.currencyCode)}
                 </output>
                 {vatTotal == null ? (
-                  <p>{t("VAT is not set on all lines.")}</p>
+                  <p className="warning-text">{t("VAT is not set on all lines.")}</p>
                 ) : (
                   [...vatBreakdown].map(([rate, amount]) => (
                     <div className="invoice-tax-total" key={rate}>
@@ -1346,7 +1346,7 @@ export function Invoices({
               {t("Cancel")}
             </button>
             <button
-              className="button primary"
+              className="button danger"
               disabled={busy}
               onClick={async () => {
                 setBusy(true);

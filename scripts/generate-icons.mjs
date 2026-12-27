@@ -27,11 +27,13 @@ if (!width || !height || !radius)
   throw new Error("Could not read the logo geometry.");
 
 /**
- * Extract a literal hex value by custom property name. Fail on unfamiliar CSS so
- * generated icons cannot silently use a fallback colour.
+ * Device icons have no page colour scheme. Use the light-theme pair for a
+ * consistent opaque mark and fail if either token changes format.
  */
 function themeColour(name) {
-  const match = css.match(new RegExp(`--${name}:\\s*(#[\\da-f]+);`, "i"));
+  const match = css.match(
+    new RegExp(`--${name}:\\s*light-dark\\((#[\\da-f]{6}),\\s*#[\\da-f]{6}\\);`, "i"),
+  );
   if (!match) throw new Error(`Could not read the theme colour for --${name}.`);
   return match[1];
 }

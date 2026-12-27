@@ -611,12 +611,32 @@ export async function checkCategorisation(
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await page.locator('html[data-theme="' + colorScheme + '"]').waitFor();
-    assert.equal(
-      await button("Import CSV", page).evaluate(
-        (el) => getComputedStyle(el).backgroundColor,
-      ),
-      "rgb(255, 171, 120)",
-    );
+    // The theme attribute changes before the button finishes its transition.
+    const importButton = button("Import CSV", page);
+    // The backup shortcut follows navigation even when due. Tax review is a warning.
+    const colors = await importButton.evaluate(async (el) => {
+      await Promise.allSettled(el.getAnimations().map((animation) => animation.finished));
+      const button = getComputedStyle(el);
+      const active = getComputedStyle(document.querySelector(".nav-item.active")!);
+      const reminder = document.querySelector(".backup-reminder.due")!;
+      return {
+        fill: button.backgroundColor,
+        ink: button.color,
+        active: active.backgroundColor,
+        link: active.color,
+        reminder: getComputedStyle(reminder).backgroundColor,
+        dot: getComputedStyle(reminder, "::before").backgroundColor,
+        warning: getComputedStyle(document.querySelector(".tax-notice")!).backgroundColor,
+      };
+    });
+    const light = colorScheme === "light";
+    assert.equal(colors.fill, light ? "rgb(8, 126, 118)" : "rgb(103, 211, 192)");
+    assert.equal(colors.ink, light ? "rgb(255, 255, 255)" : "rgb(19, 40, 37)");
+    assert.equal(colors.active, light ? "rgb(217, 237, 233)" : "rgb(41, 66, 62)");
+    assert.equal(colors.link, light ? "rgb(6, 107, 100)" : "rgb(103, 211, 192)");
+    assert.equal(colors.reminder, colors.active);
+    assert.equal(colors.dot, colors.link);
+    assert.equal(colors.warning, light ? "rgb(255, 244, 220)" : "rgb(57, 49, 36)");
     await screenshot("overview-" + colorScheme);
   }
   await page.emulateMedia({ colorScheme: locale === "en" ? "dark" : "light" });

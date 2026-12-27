@@ -209,7 +209,7 @@ export function InvoiceAdjustments({
               {t("Correct invoice")}
             </button>
             <button
-              className="button secondary"
+              className="button secondary danger"
               onClick={() => choose("cancel")}
             >
               {t("Cancel invoice")}
@@ -397,7 +397,7 @@ export function InvoiceAdjustments({
               <button
                 form="adjust-invoice"
                 disabled={busy || (!!preview && !verified)}
-                className="button primary"
+                className={preview && preview.kind !== "details" ? "button danger" : "button primary"}
               >
                 {t(
                   !preview

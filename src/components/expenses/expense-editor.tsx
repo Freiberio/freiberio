@@ -271,7 +271,7 @@ export function ExpenseEditor({
           {!preferred && saved && !fee && (
             <button
               type="button"
-              className="expense-link"
+              className="expense-link danger"
               disabled={actions.busy}
               onClick={() => setDeleting(true)}
             >

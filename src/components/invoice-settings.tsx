@@ -140,7 +140,7 @@ export function InvoiceSettings({
           />
           <button
             type="button"
-            className="button secondary small"
+            className="button secondary small danger"
             onClick={() => onLogo("")}
           >
             {t("Remove logo")}

@@ -98,7 +98,7 @@ function EntryActions({ entry, running, actions }: RowActions) {
         <Pencil size={15} />
       </button>
       <button
-        className="entry-secondary icon-button danger-hover"
+        className="entry-secondary icon-button danger"
         title={
           entry.invoiceLine
             ? entry.status === "BILLED"

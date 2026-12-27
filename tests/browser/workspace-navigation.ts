@@ -14,7 +14,7 @@ export async function goToSection(page: Page, path: string) {
   } else {
     const parent: Record<string, string> = {
       "/reports": "/tracker", "/clients": "/projects",
-      "/expenses": "/bank", "/backups": "/business-profile",
+      "/expenses": "/bank", "/account": "/business-profile", "/backups": "/business-profile",
     };
     const menu = page.locator(".mobile-menu");
     if (await menu.isVisible()) await menu.click();

@@ -356,7 +356,7 @@ export function Payments({
                       )}
                       <button
                         type="button"
-                        className="button secondary small"
+                        className="button secondary small danger"
                         onClick={() => unlink(l.id)}
                       >
                         {t("Unlink")}
@@ -406,7 +406,7 @@ export function Payments({
                     ) : (
                       <button
                         type="button"
-                        className="button small secondary"
+                        className="button small secondary danger"
                         onClick={() => {
                           set(payments.filter((x) => x !== p));
                           link(null);
