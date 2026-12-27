@@ -123,6 +123,8 @@ The logged-in sidebar includes “Report an issue” on every workspace page. `s
 
 The public homepage is separate from the app. The sign-in page keeps the language and theme controls above the account form.
 
+**Nordic Teal (27 December 2026).** The [shared theme](../src/app/globals.css) uses separate colours for teal fills, text on those fills and links. In light mode, using the fill colour for text on selected rows would fall below 4.5:1. Keep muted text darker than secondary icons for the same reason. The backup shortcut stays teal even when due. Use amber for warnings and review, red for errors and destructive actions, and green for success. Preserve stored project colours when updating the brand. The [contrast checks](../tests/unit/project-colors.test.ts) cover both themes.
+
 `npm run icons:generate` regenerates device assets from the Freiberio F mark. Keep browser SVG/ICO, Apple touch icon, standard/maskable manifest icons, pinned-tab SVG and Windows tile assets consistent with the logo. Explicit icon metadata is in the root layout; the web manifest is `src/app/manifest.ts`. There is no service worker or offline support.
 
 ## Encryption and workspace backups

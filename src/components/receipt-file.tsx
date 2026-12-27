@@ -106,7 +106,7 @@ export function ReceiptFile({
           )}
           {remove && (
             <button
-              className="button small secondary"
+              className="button small secondary danger"
               type="button"
               onClick={remove}
             >

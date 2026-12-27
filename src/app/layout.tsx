@@ -32,7 +32,7 @@ export async function generateMetadata(): Promise<Metadata> {
       apple: [{ url: "/apple-icon.png", type: "image/png", sizes: "180x180" }],
     },
     other: {
-      "msapplication-TileColor": "#ffab78",
+      "msapplication-TileColor": "#087e76",
       "msapplication-TileImage": "/icons/tile-144.png",
       "msapplication-config": "/browserconfig.xml",
     },
@@ -43,8 +43,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f9f8f6" },
-    { media: "(prefers-color-scheme: dark)", color: "#222120" },
+    { media: "(prefers-color-scheme: light)", color: "#f6f9f8" },
+    { media: "(prefers-color-scheme: dark)", color: "#141c1e" },
   ],
 };
 
@@ -66,7 +66,7 @@ export default async function RootLayout({
               "window.__freiberioHistoryPosition=window.history.state?.freiberioHistoryPosition;",
           }}
         />
-        <link rel="mask-icon" href="/icons/pinned-tab.svg" color="#ffab78" />
+        <link rel="mask-icon" href="/icons/pinned-tab.svg" color="#087e76" />
         <script
           dangerouslySetInnerHTML={{
             __html: `try{var theme=localStorage.getItem("freiberio-theme");if(theme==="light"||theme==="dark")document.documentElement.dataset.theme=theme;}catch{}`,

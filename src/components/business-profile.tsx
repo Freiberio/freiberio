@@ -771,7 +771,12 @@ export function BusinessProfileFields({
         )}
       </fieldset>
       <footer className="profile-actions">
-        <span role="status">
+        <span
+          role="status"
+          className={
+            busy ? undefined : feedback === "saved" ? "success-text" : dirty ? "warning-text" : undefined
+          }
+        >
           {busy ? (
             progress
           ) : feedback === "saved" ? (

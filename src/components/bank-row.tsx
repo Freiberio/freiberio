@@ -463,7 +463,7 @@ export function BankRow({
         </td>
         <td className="bank-assignment">
           <div className="bank-classification">
-            <span className="bank-status">
+            <span className={remaining ? "bank-status warning-text" : "bank-status"}>
               {!amount && <CircleAlert size={16} aria-hidden />}
               <span>
                 <span>{classification()}</span>

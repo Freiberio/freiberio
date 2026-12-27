@@ -98,7 +98,7 @@ export function AccountAccess({ email, verified, emailAvailable, hasPassword, pa
       {passkeys.length === 0 && <p>{t("Add a passkey to sign in without an account password.")}</p>}
       <ul className="passkey-list">{passkeys.map(p => <li key={p.id}>
         <div><strong>{p.name || t("Passkey")}</strong><small>{t("Added {date}", { date: new Date(p.createdAt).toLocaleDateString(dateLocale) })}</small></div>
-        <button className="button secondary" disabled={busy || !verified || !emailAvailable} aria-label={t("Remove passkey {name}", { name: p.name || t("Passkey") })} onClick={() => {
+        <button className="button secondary danger" disabled={busy || !verified || !emailAvailable} aria-label={t("Remove passkey {name}", { name: p.name || t("Passkey") })} onClick={() => {
           if (!window.confirm(t("Remove this passkey? You can still sign in using another passkey or your verified recovery email."))) return;
           void run(async () => {
             const result = await authClient.passkey.deletePasskey({ id: p.id });

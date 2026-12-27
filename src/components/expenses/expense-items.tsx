@@ -213,7 +213,7 @@ function ExpenseItem({
           </strong>
           <button
             type="button"
-            className="button small secondary"
+            className="button small secondary danger"
             onClick={remove}
           >
             {t("Remove")}

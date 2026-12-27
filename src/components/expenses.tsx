@@ -247,7 +247,9 @@ export function Expenses({
                   <summary>
                     {a.name || t(expenseCategories[item.category].label)} ·{" "}
                     {date(a.date)} · {m(cost)} ·{" "}
-                    {t(r.e.confirmed ? "Confirmed" : "Needs review")}
+                    <span className={r.e.confirmed ? "success-text" : "warning-text"}>
+                      {t(r.e.confirmed ? "Confirmed" : "Needs review")}
+                    </span>
                   </summary>
                   {assetSchedule(a, cost).map((l) => (
                     <div className="finance-total" key={l.year}>
@@ -549,7 +551,7 @@ export function Expenses({
                           </div>
                           <time dateTime={e.date}>{date(e.date)}</time>
                           <div className="expense-state">
-                            <span>
+                            <span className={p.status === "Paid" ? "success-text" : "warning-text"}>
                               {p.remaining > 0
                                 ? t("{amount} due", {
                                     amount: formatRate(p.remaining, e.currency),
@@ -593,7 +595,7 @@ export function Expenses({
                                 <TermHelp term="matching" />
                               </span>
                               <span>{t(proof)}<TermHelp term="receipt" /></span>
-                              <span>
+                              <span className={e.confirmed ? "success-text" : "warning-text"}>
                                 {t("Tax review")} ·{" "}
                                 {t(e.confirmed ? "Confirmed" : "Needs review")}
                                 <TermHelp term="review" />
@@ -621,7 +623,7 @@ export function Expenses({
                               ) : (
                                 <button
                                   type="button"
-                                  className="expense-link"
+                                  className="expense-link danger"
                                   disabled={actions.busy}
                                   onClick={() => edit({ data, draft: d, section: "delete" })}
                                 >

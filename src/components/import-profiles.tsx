@@ -318,7 +318,7 @@ export function Profiles({
                   {t("Rename or edit")}
                 </button>
                 <button
-                  className="button small secondary"
+                  className="button small secondary danger"
                   onClick={() => {
                     setBase(revision);
                     setRemove(p);

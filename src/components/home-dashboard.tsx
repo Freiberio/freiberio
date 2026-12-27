@@ -299,9 +299,9 @@ export function HomeDashboard({
                                   dateLocale,
                                   { day: "numeric", month: "short" },
                                 )}
-                                {draft.totalMinor == null
-                                  ? t(" · VAT incomplete")
-                                  : ""}
+                                {draft.totalMinor == null && (
+                                  <span className="warning-text">{t(" · VAT incomplete")}</span>
+                                )}
                               </small>
                             </span>
                             <span className="home-draft-amount">

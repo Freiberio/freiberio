@@ -752,7 +752,7 @@ function LockedWorkspace({ owner }: { owner: string }) {
       )}
       <button
         type="submit"
-        className="button primary"
+        className={recovery ? "button danger" : "button primary"}
         aria-describedby={settingUp ? "encryption-setup-help" : undefined}
         disabled={busy || (settingUp && setupBlockers.length > 0)}
       >
@@ -816,7 +816,7 @@ function LockedWorkspace({ owner }: { owner: string }) {
                 <div>
                   <button
                     type="button"
-                    className="unlock-link"
+                    className="unlock-link danger"
                     disabled={busy}
                     onClick={() => {
                       if (!window.confirm(t("Forget the saved key on this device? You’ll need your recovery key to unlock here again."))) return;
