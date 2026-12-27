@@ -1,5 +1,5 @@
 /**
- * @file Exercise loading, Tracker layout, reports and competing client edits
+ * @file Exercise loading, Tracker selection, read-only reports and competing edits
  * using the disposable store in timer-browser.ts. Run with WORKSPACE_TEST=1.
  */
 
@@ -179,28 +179,42 @@ async function checkWorkspaceRetry(page: Page, locale: Locale) {
 
 async function checkReports(page: Page, locale: Locale) {
   const t = translator(locale);
-  const rows = page.locator(".entry-row");
+  const table = page.locator(".report-table");
+  const rows = table.locator(".entry-row");
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
-  const selectAll = page.getByLabel(
-    t("Select all completed entries on this page"),
-  );
-  const invoice = button(t("Create invoice"));
-  const error = page.getByRole("main").getByRole("alert");
 
   await goToSection(page, "/reports");
   await rows.first().waitFor();
   assert.equal(await rows.count(), 50);
-  await selectAll.check();
-  assert.equal(await rows.locator(".row-check:checked").count(), 49);
-  assert.ok(await rows.first().locator(".row-check").isDisabled());
-  assert.ok(await invoice.isEnabled());
+  // Include hidden mobile menus and disabled controls in the check.
+  assert.equal(await table.locator("button, input, [role=button]").count(), 0);
+  assert.equal(await page.locator(".bulk-toolbar").count(), 0);
+  assert.equal(await page.locator(".project-breakdown").count(), 0);
+  assert.equal(await button(t("Create invoice")).count(), 0);
+  const layout = await rows.first().evaluate((row) => {
+    const boxes = Array.from(
+      row.querySelectorAll(".status-badge, .entry-times > span, .duration"),
+      (item) => item.getBoundingClientRect(),
+    );
+    return {
+      count: boxes.length,
+      oneLine: Math.max(...boxes.map((box) => box.top)) <
+        Math.min(...boxes.map((box) => box.bottom)),
+      fits: row.scrollWidth <= row.clientWidth,
+    };
+  });
+  assert.deepEqual(layout, { count: 4, oneLine: true, fits: true });
+  const draft = rows.first().getByRole("link", { name: t("In draft") });
+  assert.equal(await draft.getAttribute("href"), "/invoices/invoice-1");
+  assert.equal(
+    await page.locator(".report-cards .metric strong").first().innerText(),
+    hours(3601 + 51 * 60, locale),
+  );
 
   await button(t("Next page")).click();
   await page.getByText("Studio minute 0", { exact: true }).waitFor();
   assert.equal(await rows.count(), 2);
-  assert.equal(await invoice.count(), 0);
-  await selectAll.check();
 
   // An inclusive local date picks all 51 minutes, even when exporting from page two.
   await page.locator(".report-extra summary").click();
@@ -210,7 +224,10 @@ async function checkReports(page: Page, locale: Locale) {
   await page
     .getByText("Saved description", { exact: true })
     .waitFor({ state: "hidden" });
-  assert.equal(await invoice.count(), 0);
+  assert.equal(
+    await page.locator(".report-cards .metric strong").first().innerText(),
+    hours(51 * 60, locale),
+  );
   await button(t("Next page")).click();
   await page.getByText("Studio minute 0", { exact: true }).waitFor();
   assert.equal(await rows.count(), 1);
@@ -221,8 +238,50 @@ async function checkReports(page: Page, locale: Locale) {
   const csv = await readFile(await file.path(), "utf8");
   assert.equal(csv.match(/Studio minute /g)?.length, 51);
   assert.doesNotMatch(csv, /Saved description/);
+  assert.equal(await table.locator("button, input, [role=button]").count(), 0);
+  await button(t("All time")).click();
+  await page.getByText("Saved description", { exact: true }).waitFor();
+}
 
+/** Bulk edits can include unlinked Billed and Non-billable time. Invoices cannot. */
+async function checkTrackerSelection(page: Page, locale: Locale) {
+  const t = translator(locale);
+  const rows = page.locator(".entry-row");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const selectAll = page.getByLabel(
+    t("Select all completed entries on this page"),
+  );
+  const invoice = button(t("Create invoice"));
+  const error = page.getByRole("main").getByRole("alert");
+
+  await goToSection(page, "/tracker");
   await selectAll.check();
+  assert.equal(await rows.count(), 50);
+  assert.equal(await rows.locator(".row-check:checked").count(), 49);
+  assert.ok(await rows.first().locator(".row-check").isDisabled());
+  assert.ok(await invoice.isEnabled());
+  await button(t("Next page")).click();
+  const minute = rows.filter({ hasText: "Studio minute 0" });
+  await minute.waitFor();
+  assert.equal(await rows.count(), 2);
+  assert.equal(await invoice.count(), 0);
+  assert.ok(!(await selectAll.isChecked()));
+  await selectAll.check();
+  await button(t("Clear selection ({count})", { count: 2 })).click();
+  assert.equal(await rows.locator(".row-check:checked").count(), 0);
+
+  const checkbox = minute.locator(".row-check");
+  await checkbox.check();
+  await button(t("Non-billable")).click();
+  await minute.getByText(t("Non-billable"), { exact: true }).waitFor();
+  await checkbox.check();
+  assert.ok(await invoice.isDisabled());
+  await button(t("Mark billable")).click();
+  await minute.getByText(t("Billable"), { exact: true }).waitFor();
+  await checkbox.check();
+  assert.ok(await invoice.isEnabled());
+
   // A refused write must leave the page selection available for retry.
   await page.route("**/api/vault", (route) =>
     route.request().method() === "PUT"
@@ -231,17 +290,15 @@ async function checkReports(page: Page, locale: Locale) {
   );
   await button(t("Mark billed")).click();
   await error.filter({ hasText: t("Unable to save.") }).waitFor();
-  assert.ok(await selectAll.isChecked());
+  assert.ok(await checkbox.isChecked());
   await page.unroute("**/api/vault");
   await button(t("Mark billed")).click();
-  await rows.getByText(t("Billed"), { exact: true }).waitFor();
+  await minute.getByText(t("Billed"), { exact: true }).waitFor();
   assert.equal(await error.count(), 0);
-  assert.ok(!(await selectAll.isChecked()));
+  assert.ok(!(await checkbox.isChecked()));
   await selectAll.check();
   assert.ok(await invoice.isDisabled());
-  await button(t("All time")).click();
-  await page.getByText("Saved description", { exact: true }).waitFor();
-  assert.equal(await invoice.count(), 0);
+  assert.equal(await rows.locator(".row-check:checked").count(), 2);
 }
 
 async function unlock(tab: Page, locale: Locale, secret: string) {
@@ -386,6 +443,15 @@ export async function checkWorkspace(
   await checkTrackerRollover(page, locale);
   assert.equal(current().revision, revision);
   await checkReports(page, locale);
+  await goToSection(page, "/");
+  const chart = page.getByRole("region", { name: t("Time by project") });
+  assert.equal(
+    await chart.locator(".bar-row strong").innerText(),
+    hours(3601 + 51 * 60, locale),
+  );
+  assert.equal(await chart.locator("summary").count(), 0);
+  assert.equal(current().revision, revision);
+  await checkTrackerSelection(page, locale);
   const billed = (await read()).entries.filter((e) => e.status === "BILLED");
   assert.deepEqual(
     billed.map((e) => e.id),

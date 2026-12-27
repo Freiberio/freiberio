@@ -5,7 +5,7 @@
  */
 
 import { effectiveRate, type CurrencyCode, type VatFrequency } from "./billing";
-import type { ReviewCounts, Status } from "./types";
+import type { Entry, Project, ReviewCounts, Status } from "./types";
 import type { TaxReminder } from "./tax-reminders";
 
 export type DashboardPeriod = {
@@ -121,9 +121,34 @@ export function summarizeWork(
   return summary;
 }
 
+/**
+ * Rank all work that has ended, including non-billable time and archived
+ * projects. A bar represents a share of the whole, even with more than five
+ * projects. The dashboard supplies the same completed rows as its other totals.
+ */
+export function summarizeProjectTime(
+  completed: Pick<Entry, "projectId" | "durationSeconds">[],
+  projects: Pick<Project, "id" | "name" | "color">[],
+) {
+  const totals = new Map<string, number>();
+  let totalSeconds = 0;
+  for (const entry of completed) {
+    const seconds = entry.durationSeconds ?? 0;
+    totalSeconds += seconds;
+    totals.set(entry.projectId, (totals.get(entry.projectId) ?? 0) + seconds);
+  }
+  const topProjects = projects
+    .map(({ id, name, color }) => ({ id, name, color, seconds: totals.get(id) ?? 0 }))
+    .filter((project) => project.seconds > 0)
+    .sort((a, b) => b.seconds - a.seconds)
+    .slice(0, 5);
+  return { totalSeconds, topProjects };
+}
+
 export type DashboardData = ReviewCounts & {
   month: WorkSummary;
   year: WorkSummary;
+  projectTime: ReturnType<typeof summarizeProjectTime>;
   readyToInvoice: { seconds: number; count: number };
   draftCount: number;
   draftTotals: { currencyCode: CurrencyCode; subtotalMinor: number }[];

@@ -169,10 +169,23 @@ Keep the first release focused on Freiberufler in Germany using EÜR. Continue t
 - [ ] Evaluate asset pooling, special depreciation, disposals and further year-end cases only with verified rules and independent examples.
 - [ ] Assess the [ELSTER worksheet assistant](accounting.md#planned-elster-submission-assistant) separately from recording a submission. Automatic filing, [live bank connections](encryption.md#bank-statements-and-future-connections), receipt recognition and native apps are outside the first release.
 
+## Reports and invoice delivery
+
+**Resume at F2.** Start with [manual delivery recording](invoicing-roadmap.md#recording-invoice-delivery) and agree on the status labels before changing the saved format. F1 is complete. Sending invoices, tracking delivery and hosted file storage are still planned.
+
+- [x] **F1 · Read-only Reports.** Reports retains filters, totals, pagination, CSV export and invoice links. Tracker owns editing, bulk billing and creating invoices from selected time. Home shows the top five projects by completed time. See the [workspace checks](testing.md#workspace-screens).
+- [ ] **F2 · Delivery status.** How should the invoice list distinguish an issued but unsent invoice from a sent, unpaid one? Support **Mark as sent** for external delivery. How should users record or correct the date and recipient without changing the issued document, billed time or payment history?
+- [ ] **F3 · Original PDFs.** Should the browser preserve the exact PDF at issue or first delivery? Cover downloads, resends, corrections and cancellations. Can the existing [encrypted file store](encryption.md#supporting-documents) preserve each original through backup and restore?
+- [ ] **F4 · Recipient access.** Compare an attachment with a protected download against the [browser encryption boundary](encryption.md#what-the-server-can-see). What would the app server and mail provider learn? How could a recipient open just one invoice without a workspace key? How would access expire or be revoked?
+- [ ] **F5 · Sending.** Confirm the recipient before sending. Use the [proposed SES event meanings](invoicing-roadmap.md#email-delivery-events) to record **Sent** automatically. How can the user retry after a lost response without sending twice or issuing another number?
+- [ ] **F6 · Delivery history.** How should delayed, bounced and delivered messages appear after a resend? Match each SES event to its own attempt and handle duplicate or out-of-order events. Keep manual sends distinguishable from confirmed delivery.
+- [ ] **F7 · Acknowledgement.** Would explicit acknowledgement be more useful than email open tracking? Review privacy, consent and reliability before enabling tracking. An image request cannot establish that the client read the invoice.
+
 ## Hosted document storage
 
-Current [receipt storage](encryption.md#supporting-documents) uses a private directory. A hosted adapter must preserve workspace isolation, immutable originals, revision checks, ciphertext-only transfers and [portable backups](backups.md#backups-with-files).
+**F8 · Defer S3 until after [invoice delivery](#reports-and-invoice-delivery).** Keep the existing [private directory](encryption.md#supporting-documents) available for local installations. A hosted adapter must preserve workspace isolation, immutable originals, revision checks, ciphertext-only transfers and [portable backups](backups.md#backups-with-files).
 
+- [ ] Which receipts and invoice PDFs should move to S3? How will existing files be verified during migration, and how can users retrieve and export them if hosted storage is later disabled?
 - [ ] For an S3 adapter, block public access, disable ACLs, require TLS, use narrowly scoped service permissions and keep credentials server-side. Evaluate versioning, create-only writes and version-specific reads.
 - [ ] Define retention, archiving and deletion separately from unlinking. Review storage, transfer and recovery costs.
 - [ ] Test modified objects, cross-workspace requests, interrupted uploads, conflicting saves, locking during download and a complete restore into empty storage.

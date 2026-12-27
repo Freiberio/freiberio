@@ -224,13 +224,6 @@ export function workspaceRead(
       };
     })
     .filter((g) => g._count);
-  const totals = new Map<string, number>();
-  complete.forEach((e) =>
-    totals.set(
-      e.projectId,
-      (totals.get(e.projectId) ?? 0) + (e.durationSeconds ?? 0),
-    ),
-  );
   const sumSince = (start: string) =>
     data.entries
       .filter((e) => e.endedAt && Date.parse(e.startedAt) >= Date.parse(start))
@@ -272,12 +265,6 @@ export function workspaceRead(
           : 0),
       0,
     ),
-    projectTotals: [...totals]
-      .sort((a, b) => b[1] - a[1])
-      .map(([projectId, seconds]) => ({
-        projectId,
-        _sum: { durationSeconds: seconds },
-      })),
     ...reviewCounts(data),
     finance: s.has("bank") ? finance(data) : undefined,
     transactions: s.has("bank") ? (data.transactions ?? []) : undefined,

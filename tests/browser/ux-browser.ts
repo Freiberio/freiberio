@@ -257,8 +257,7 @@ export async function captureUX(
       await page.locator("#download-encrypted-backup:focus").waitFor();
     } else await routeTo("/" + route);
     await bothThemes(route || "home", selector);
-    if (route === "reports" && await page.locator(".project-breakdown").count()) {
-      await page.locator(".project-breakdown summary").click();
+    if (route === "" && await page.locator(".project-breakdown").count()) {
       await bothThemes("chart", ".bar-track");
     }
   }

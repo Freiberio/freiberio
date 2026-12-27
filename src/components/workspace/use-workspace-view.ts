@@ -1,5 +1,5 @@
 /**
- * @file Keep report filters, page and time selection in step with the
+ * @file Keep report filters, page and Tracker selection in step with the
  * local query. WorkspacePage keys the shell by route, resetting all three.
  */
 
@@ -14,7 +14,7 @@ import {
 
 /**
  * Changing the view clears its selection. A background refresh retains
- * selected IDs, so invoice preparation must recheck the returned rows.
+ * selected IDs, so bulk edits and invoice preparation recheck the returned rows.
  */
 export function useWorkspaceView(tab: WorkspaceSection, now: number | null) {
   const [filters, setFilters] = useState(emptyFilters);

@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   dashboardPeriod,
+  summarizeProjectTime,
   summarizeWork,
   type WorkGroup,
 } from "../../src/lib/dashboard";
@@ -31,6 +32,30 @@ const group = (
   status,
   _sum: { durationSeconds: seconds },
   _count: 1,
+});
+
+test("the top five combine entries per project and keep the sixth in the total", () => {
+  const projects = Array.from({ length: 7 }, (_, index) => ({
+    id: String(index),
+    name: "Studio",
+    color: "#1d4ed8",
+  }));
+  const completed = [1, 2, 3, 4, 5, 6].map((minutes) => ({
+    projectId: String(minutes),
+    durationSeconds: minutes * 60,
+  }));
+  completed.push({ projectId: "1", durationSeconds: 360 });
+  assert.deepEqual(summarizeProjectTime(completed, projects), {
+    totalSeconds: 27 * 60,
+    topProjects: [1, 6, 5, 4, 3].map((id, rank) => ({
+      ...projects[id],
+      seconds: (7 - rank) * 60,
+    })),
+  });
+  assert.deepEqual(summarizeProjectTime([], projects), {
+    totalSeconds: 0,
+    topProjects: [],
+  });
 });
 
 test("earnings keep currencies separate, exclude non-billable time and disclose missing rates", () => {

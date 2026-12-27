@@ -18,7 +18,7 @@ import {
   profileSectionSchema,
   profileSectionSchemas,
 } from "../billing-validation";
-import { summarizeWork } from "../dashboard";
+import { summarizeProjectTime, summarizeWork } from "../dashboard";
 import { type CurrencyCode } from "../billing";
 import { nextTaxReminders } from "../tax-reminders";
 import {
@@ -106,6 +106,7 @@ function dashboard(
     ...reviewCounts(data),
     month: summary(month),
     year: summary(start),
+    projectTime: summarizeProjectTime(complete, data.projects),
     readyToInvoice: {
       seconds: ready.reduce((a, e) => a + (e.durationSeconds ?? 0), 0),
       count: ready.length,
