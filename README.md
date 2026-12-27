@@ -3,13 +3,13 @@
 > [!WARNING]
 > **Not ready for use.** Freiberio is in early development. Use fictional data only. Do not use it for real business records, invoicing, tax filings or production deployment. Features and data formats may change.
 
-Freiberio is a free, open-source accounting, invoicing and time-tracking application designed specifically for **Freiberufler in Germany**.
+Freiberio is a free, [source-available](#licence) accounting, invoicing and time-tracking application for **Freiberufler in Germany**.
 
 It supports the **Einnahmenüberschussrechnung (EÜR)**, the simplified method of calculating profit commonly used by Freiberufler.
 
 At registration, you confirm that you use EÜR for a professional activity under [§ 18(1) no. 1 EStG](https://www.gesetze-im-internet.de/estg/__18.html). Freiberio cannot determine your tax classification. Commercial activities (Gewerbe), corporations and balance sheet accounting (Bilanzierung) are outside the supported scope.
 
-**Deutsch** · Freiberio ist eine kostenlose Open-Source-Anwendung für Buchhaltung, Rechnungsstellung und Zeiterfassung, die speziell für **Freiberufler in Deutschland** entwickelt wurde.
+**Deutsch** · Mit Freiberio können **Freiberufler in Deutschland** kostenlos ihre Buchhaltung führen, Rechnungen erstellen und Arbeitszeiten erfassen. Der Quellcode ist [öffentlich einsehbar](#licence).
 
 Freiberio unterstützt die **Einnahmenüberschussrechnung (EÜR)**, ein vereinfachtes Verfahren zur Gewinnermittlung, das viele Freiberufler nutzen.
 
@@ -48,7 +48,7 @@ The [release plan](docs/development-backlog.md#release-plan) lists the work and 
 
 Start with the [codebase reading guide](docs/CODEBASE_READING_GUIDE.md) for ten reading sessions and six worked examples. The [architecture diagrams](docs/architecture.md), [business rules and tests](docs/business-rules.md) and [review priorities](docs/codebase-review.md) are references for individual changes.
 
-- **Found a problem?** [Open an issue](https://github.com/joehuggans/freiberio/issues) with the steps, expected result and actual result. For a display problem, include your language, browser and screen size.
+- **Found a problem?** [Open an issue](https://github.com/Freiberio/freiberio/issues) with the steps, expected result and actual result. For a display problem, include your language, browser and screen size.
 - **Know English or German?** Review a message in the [translation catalogue](src/lib/messages/de.json). Tell us which screen was confusing and suggest clearer wording. The [translation guide](docs/translations.md) explains how to change it.
 - **Like working with numbers?** Check a [fictional year](docs/tax-year-testing.md#profiles-to-cover) or add a focused [accounting](tests/unit/accounting.test.ts) or [bank import](tests/unit/bank.test.ts) example. Include the assumptions and independent arithmetic.
 - **Interested in a larger change?** Discuss the workflow in an issue first. Check the [release plan](docs/development-backlog.md#release-plan) and [invoicing roadmap](docs/invoicing-roadmap.md).
@@ -95,4 +95,8 @@ Keep your recovery key separate from encrypted backups. Downloaded PDFs, CSVs an
 
 ## Licence
 
-Freiberio is licensed under the [GNU General Public License v3.0 only](LICENSE).
+Freiberio is available under the [Sustainable Use License 1.0](LICENSE) (`SUL-1.0`).
+
+You can host, use and modify Freiberio free of charge for personal use, your own freelance work and other internal business purposes. You may distribute the software or give others access only free of charge and for non-commercial purposes. This rules out selling copies and charging others for hosted access. Third-party components retain their own licences.
+
+**Deutsch** · Die [Sustainable Use License 1.0](LICENSE) erlaubt dir, Freiberio privat, für deine eigene freiberufliche Tätigkeit und für andere interne Geschäftszwecke kostenlos selbst zu hosten, zu nutzen und anzupassen. Du darfst die Software nur unentgeltlich und zu nichtkommerziellen Zwecken weitergeben oder anderen zugänglich machen. Der Verkauf von Kopien und kostenpflichtiges Hosting für Dritte sind damit ausgeschlossen. Für Komponenten Dritter gelten deren eigene Lizenzen.

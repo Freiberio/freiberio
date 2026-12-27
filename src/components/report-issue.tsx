@@ -10,7 +10,7 @@ import { useLanguage } from "@/components/language-provider";
 import { ExternalLink, Github } from "lucide-react";
 import { Dialog } from "./dialog";
 
-const issuesUrl = "https://github.com/joehuggans/freiberio/issues";
+const issuesUrl = "https://github.com/Freiberio/freiberio/issues";
 
 export function ReportIssueDialog({ onClose }: { onClose: () => void }) {
   const { t } = useLanguage();

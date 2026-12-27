@@ -4,6 +4,10 @@
 
 Initial development version of Freiberio.
 
+### Licence
+
+- On 27 December 2026, Freiberio adopted the [Sustainable Use License 1.0](README.md#licence) to keep self-hosting free for freelancers while restricting resale and paid hosting for others. Copies already distributed retain their original terms.
+
 ### Added
 
 - Eleven fictional 2026 practices check EÜR and applicable VAT returns after changes. The lawyer, patent attorney, tax adviser and physician add grouped credits, delayed GBP settlements, VAT refunds, a change of address and checks for excluded payments. The [expense report](docs/tax-year-testing.md#expense-category-coverage) covers all 84 selectable categories and distinguishes verified postings from expenses that require review. The [annual suite](docs/tax-year-testing.md#reuse-across-years) checks each practice against each enabled tax year and tests January rollover after encrypted restore. A [browser replay](docs/testing.md#accounting-regression-coverage) exercises invoice approval, GBP fee entry and tax review in English and German.
