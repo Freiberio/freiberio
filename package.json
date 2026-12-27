@@ -63,7 +63,7 @@
   "license": "SUL-1.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Freiberio/freiberio.git"
+    "url": "git+https://github.com/Freiberio/web-app.git"
   },
   "engines": {
     "node": ">=24 <25"

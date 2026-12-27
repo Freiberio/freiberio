@@ -48,7 +48,7 @@ The [release plan](docs/development-backlog.md#release-plan) lists the work and 
 
 Start with the [codebase reading guide](docs/CODEBASE_READING_GUIDE.md) for ten reading sessions and six worked examples. The [architecture diagrams](docs/architecture.md), [business rules and tests](docs/business-rules.md) and [review priorities](docs/codebase-review.md) are references for individual changes.
 
-- **Found a problem?** [Open an issue](https://github.com/Freiberio/freiberio/issues) with the steps, expected result and actual result. For a display problem, include your language, browser and screen size.
+- **Found a problem?** [Open an issue](https://github.com/Freiberio/web-app/issues) with the steps, expected result and actual result. For a display problem, include your language, browser and screen size.
 - **Know English or German?** Review a message in the [translation catalogue](src/lib/messages/de.json). Tell us which screen was confusing and suggest clearer wording. The [translation guide](docs/translations.md) explains how to change it.
 - **Like working with numbers?** Check a [fictional year](docs/tax-year-testing.md#profiles-to-cover) or add a focused [accounting](tests/unit/accounting.test.ts) or [bank import](tests/unit/bank.test.ts) example. Include the assumptions and independent arithmetic.
 - **Interested in a larger change?** Discuss the workflow in an issue first. Check the [release plan](docs/development-backlog.md#release-plan) and [invoicing roadmap](docs/invoicing-roadmap.md).
