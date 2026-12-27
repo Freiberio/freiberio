@@ -1,14 +1,38 @@
 /**
- * @file Test the registration and recovery form in isolation under first-account,
- * open and closed signup settings. See docs/testing.md.
+ * @file Check sign-in branding, registration and recovery in isolation under
+ * first-account, open and closed signup settings. See docs/testing.md.
  */
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { build } from "esbuild";
-import { chromium } from "playwright-core";
+import { chromium, type Page } from "playwright-core";
 import { translator, type Message } from "../../src/lib/i18n";
 import { confirmationRequired, registrationConfirmation, supportedAudience } from "../../src/lib/registration";
+
+/** A manual theme must override the device. Narrow headers keep both controls. */
+async function checkLogo(page: Page) {
+  const logo = page.getByRole("img", { name: "Freiberio", exact: true });
+  const asset = () => logo.evaluate((element) => {
+    const style = getComputedStyle(element, "::before");
+    return style.maskImage === "none" ? style.backgroundImage : style.maskImage;
+  });
+  assert.match(await asset(), /\/icon\.svg/);
+  await page.setViewportSize({ width: 900, height: 800 });
+  assert.match(await asset(), /\/logo-light\.svg/);
+  await page.locator(".theme-toggle").click();
+  assert.match(await asset(), /\/logo-dark\.svg/);
+  await page.locator(".theme-toggle").click();
+  await page.emulateMedia({ colorScheme: "dark" });
+  assert.match(await asset(), /\/logo-light\.svg/);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 360, height: 800 });
+  assert.ok(await logo.evaluate((element) => {
+    const controls = document.querySelector(".auth-header-actions")!.getBoundingClientRect();
+    const mark = element.getBoundingClientRect();
+    return mark.right <= controls.left && mark.bottom > controls.top && mark.top < controls.bottom;
+  }));
+}
 
 // Render each registration policy without changing the user count or signup
 // policy on a running instance. Only Next's router and links need stand-ins.
@@ -45,18 +69,25 @@ async function main() {
     }],
   });
   const css = readFileSync("src/app/globals.css", "utf8");
+  const logos = new Map([
+    ["/icon.svg", readFileSync("src/app/icon.svg")],
+    ["/logo-light.svg", readFileSync("public/logo-light.svg")],
+    ["/logo-dark.svg", readFileSync("public/logo-dark.svg")],
+  ]);
   const browser = await chromium.launch({
     executablePath: process.env.PASSKEY_TEST_BROWSER || "/usr/bin/brave-browser",
     headless: true,
   });
   try {
-    const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+    const page = await browser.newPage({ viewport: { width: 360, height: 800 }, colorScheme: "light" });
     page.setDefaultTimeout(5000);
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     const sent: Record<string, unknown>[] = [];
     await page.route("**/*", (route) => {
       const request = route.request();
+      const logo = logos.get(new URL(request.url()).pathname);
+      if (logo) return route.fulfill({ contentType: "image/svg+xml", body: logo });
       if (request.isNavigationRequest()) return route.fulfill({
         contentType: "text/html", body: `<!DOCTYPE html><style>${css}</style><div id="root"></div>`,
       });
@@ -81,6 +112,7 @@ async function main() {
       const name = page.locator("input[name=name]");
       const notice = page.locator(".auth-form-wrap > [role=status]");
       await open("first");
+      await checkLogo(page);
       assert.equal(await declaration.isChecked(), false);
       const scope = page.locator(".business-scope");
       assert.ok((await scope.innerText()).includes(t(supportedAudience)));

@@ -12,6 +12,7 @@ import {validAccountPassword} from "@/lib/password-policy";
 import {useLanguage} from "./language-provider";
 import {LanguageSwitcher} from "./language-switcher";
 import {ThemeToggle} from "./theme-toggle";
+import {BrandLogo} from "./brand";
 import {NewAccountPasswordFields} from "./account-password-fields";
 
 /**
@@ -37,7 +38,7 @@ export function ResetAccountPassword() {
     } else setReady(true);
   }, []);
   return <main className="encryption-gate account-access">
-    <header><strong>Freiberio</strong><LanguageSwitcher /><ThemeToggle /></header>
+    <header><BrandLogo /><LanguageSwitcher /><ThemeToggle /></header>
     <section className="profile-card">
       <h1>{t("Reset account password")}</h1>
       <p>{t("Resetting your account password signs out all devices. It does not change your encryption key or data unlock passphrase.")}</p>

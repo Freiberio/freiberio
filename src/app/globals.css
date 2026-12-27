@@ -378,31 +378,41 @@ textarea:disabled,
   color: var(--muted);
 }
 .brand {
-  color: inherit;
-  text-decoration: none;
-  font-size: 1.55rem;
-  font-weight: 700;
-  letter-spacing: -0.7px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  display: block;
+  width: 100%;
+}
+.brand,
+.encryption-gate header .brand-logo {
+  max-width: 163px;
 }
 .brand:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 5px;
   border-radius: 4px;
 }
-.brand-dot {
-  color: var(--brand);
+.brand-logo {
+  display: block;
+  container: logo / inline-size;
 }
-.brand-mark {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 38px;
-  background: var(--brand);
-  color: var(--accent-ink);
-  border-radius: 8px;
+.brand-logo::before {
+  content: "";
+  display: block;
+  aspect-ratio: 142 / 40;
+  background: var(--wordmark, url("/logo-light.svg")) center / contain no-repeat;
+}
+/* The unlock screen also has a sign-out button. Use the actual space
+   remaining after the controls, which varies by screen and language. */
+.auth-header .brand,
+.encryption-gate header .brand-logo {
+  flex: 1 0 44px;
+}
+@container logo (width < 138px) {
+  .brand-logo::before {
+    width: min(100%, 52px);
+    aspect-ratio: 1;
+    background: var(--brand);
+    mask: url("/icon.svg") center / contain no-repeat;
+  }
 }
 .app-shell {
   display: flex;
@@ -1837,19 +1847,10 @@ textarea:disabled,
   .auth-header-actions {
     gap: 8px;
   }
-  .auth-header .brand {
-    font-size: 1.15rem;
-    gap: 6px;
-  }
   .auth-form-wrap {
     padding: 0;
     background: transparent;
     border: 0;
-  }
-}
-@media (max-width: 359px) {
-  .auth-header .brand-mark + span {
-    display: none;
   }
 }
 @media (min-width: 1600px) {
@@ -2327,6 +2328,7 @@ label,
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --wordmark: url("/logo-dark.svg");
 }
 ::selection {
   color: var(--accent-text);
@@ -2353,6 +2355,9 @@ label,
   display: none;
 }
 @media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --wordmark: url("/logo-dark.svg");
+  }
   :root:not([data-theme]) .theme-toggle .theme-sun {
     display: block;
   }
@@ -2459,7 +2464,7 @@ label,
 }
 
 .sidebar nav {
-  margin-top: 32px;
+  margin-top: 24px;
 }
 
 .home-dashboard {
@@ -3592,7 +3597,7 @@ html {
   margin-bottom: 24px;
   flex-wrap: wrap;
 }
-.encryption-gate header strong {
+.encryption-gate header .brand-logo {
   margin-right: auto;
 }
 @media (max-width: 359px) {

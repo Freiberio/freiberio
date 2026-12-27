@@ -1,7 +1,6 @@
 /**
- * @file Rebuild the application icons from the Brand SVG path and global CSS. Source
- * extraction depends on the shape of the markup and literal theme declarations.
- * Running this script overwrites generated assets.
+ * @file Generate fixed-colour icons from the theme-aware favicon in src/app/icon.svg.
+ * Keep the original SVG intact so browsers can respond to theme changes.
  */
 
 import { readFile, writeFile, mkdir } from "node:fs/promises";
@@ -10,21 +9,12 @@ import path from "node:path";
 import sharp from "sharp";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const source = await readFile(
-  path.join(root, "src/components/brand.tsx"),
-  "utf8",
-);
-const glyph = source.match(/<path\s+d="([^"]+)"/)?.[1];
-if (!glyph) throw new Error("Could not find the logo glyph in brand.tsx.");
-const stroke = Number(source.match(/strokeWidth="([^"]+)"/)?.[1]);
-if (!stroke) throw new Error("Could not find the logo stroke width.");
+const source = await readFile(path.join(root, "src/app/icon.svg"), "utf8");
+const paths = source.match(/<path\b[^>]*>/g);
+const glyph = paths?.[0].match(/\bd="([^"]+)"/)?.[1];
+if (!source.includes('viewBox="0 0 64 64"') || paths?.length !== 1 || !glyph)
+  throw new Error("Expected one filled path in the 64 × 64 app icon.");
 const css = await readFile(path.join(root, "src/app/globals.css"), "utf8");
-const brand = css.match(/\.brand-mark\s*\{([^}]+)\}/)?.[1] || "";
-const width = Number(brand.match(/\bwidth:\s*(\d+)px/)?.[1]);
-const height = Number(brand.match(/\bheight:\s*(\d+)px/)?.[1]);
-const radius = Number(brand.match(/border-radius:\s*(\d+)px/)?.[1]);
-if (!width || !height || !radius)
-  throw new Error("Could not read the logo geometry.");
 
 /**
  * Device icons have no page colour scheme. Use the light-theme pair for a
@@ -40,22 +30,22 @@ function themeColour(name) {
 
 const fill = themeColour("brand");
 const ink = themeColour("accent-ink");
-const scale = 64 / height,
-  x = (64 - width * scale) / 2;
-const translateX = x + ((width - 24) / 2) * scale,
-  translateY = ((height - 24) / 2) * scale;
 
 /**
- * Build a centred vector mark for the requested output. Pinned tabs need only the
- * glyph, while square icons fill the canvas.
+ * Give opaque tiles room for a circular device mask. The 96-unit canvas keeps
+ * the entire mark inside the central 80% diameter. Tab icons use all 64 units.
  */
 function svg({ square = false, mask = false } = {}) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">${mask ? "" : `<rect x="${square ? 0 : x}" width="${square ? 64 : width * scale}" height="64" rx="${square ? 0 : radius * scale}" fill="${fill}"/>`}<path d="${glyph}" transform="translate(${translateX} ${translateY}) scale(${scale})" stroke="${mask ? "#000" : ink}" stroke-width="${stroke}" stroke-linecap="round" fill="none"/></svg>\n`;
+  const viewBox = square ? "-16 -16 96 96" : "0 0 64 64";
+  const background = square
+    ? `<rect x="-16" y="-16" width="96" height="96" fill="${fill}"/>`
+    : "";
+  const colour = mask ? "#000" : square ? ink : fill;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}">${background}<path d="${glyph}" fill="${colour}"/></svg>\n`;
 }
 
 const iconDir = path.join(root, "public/icons");
 await mkdir(iconDir, { recursive: true });
-await writeFile(path.join(root, "src/app/icon.svg"), svg());
 await writeFile(path.join(iconDir, "pinned-tab.svg"), svg({ mask: true }));
 for (const [target, size, square] of [
   ["src/app/apple-icon.png", 180, true],
