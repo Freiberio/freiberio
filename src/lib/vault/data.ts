@@ -80,17 +80,17 @@ function dashboard(
         currencyCode: data.businessProfile.currencyCode as CurrencyCode,
       }
     : null;
-  const summary = (from: number) =>
-    summarizeWork(
-      entryGroups(
-        complete.filter(
-          (e) =>
-            Date.parse(e.startedAt) >= from && Date.parse(e.startedAt) < end,
-        ),
-      ),
-      rates,
-      defaults,
-    );
+  const summary = (from: number) => {
+    // Both cards count an entry in full in the period where it started.
+    const entries = complete.filter((entry) => {
+      const started = Date.parse(entry.startedAt);
+      return started >= from && started < end;
+    });
+    return {
+      ...summarizeWork(entryGroups(entries), rates, defaults),
+      projectTime: summarizeProjectTime(entries, data.projects),
+    };
+  };
   const ready = complete.filter(
     (e) => e.status === "UNBILLED" && !e.invoiceLineId,
   );
@@ -106,7 +106,6 @@ function dashboard(
     ...reviewCounts(data),
     month: summary(month),
     year: summary(start),
-    projectTime: summarizeProjectTime(complete, data.projects),
     readyToInvoice: {
       seconds: ready.reduce((a, e) => a + (e.durationSeconds ?? 0), 0),
       count: ready.length,

@@ -122,9 +122,9 @@ export function summarizeWork(
 }
 
 /**
- * Rank all work that has ended, including non-billable time and archived
- * projects. A bar represents a share of the whole, even with more than five
- * projects. The dashboard supplies the same completed rows as its other totals.
+ * Rank completed work in one Home period, including non-billable time and
+ * archived projects. Bar widths include every project in the denominator,
+ * even when only the top five are visible.
  */
 export function summarizeProjectTime(
   completed: Pick<Entry, "projectId" | "durationSeconds">[],
@@ -145,10 +145,13 @@ export function summarizeProjectTime(
   return { totalSeconds, topProjects };
 }
 
-export type DashboardData = ReviewCounts & {
-  month: WorkSummary;
-  year: WorkSummary;
+type PeriodSummary = WorkSummary & {
   projectTime: ReturnType<typeof summarizeProjectTime>;
+};
+
+export type DashboardData = ReviewCounts & {
+  month: PeriodSummary;
+  year: PeriodSummary;
   readyToInvoice: { seconds: number; count: number };
   draftCount: number;
   draftTotals: { currencyCode: CurrencyCode; subtotalMinor: number }[];

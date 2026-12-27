@@ -426,6 +426,36 @@ async function checkQueuedEdit(
   }
 }
 
+/** The November minutes remain reachable before December's first entry ends. */
+async function checkProjectTime(page: Page, locale: Locale) {
+  const t = translator(locale);
+  await page.clock.setSystemTime(new Date("2026-12-01T10:30:00Z"));
+  await goToSection(page, "/");
+  const chart = page.getByRole("region", { name: t("Time by project") });
+  const projects = chart.getByRole("group", { name: t("Project time period") });
+  const earnings = page.getByRole("group", { name: t("Earnings period") });
+  const total = chart.locator(".bar-row strong");
+  await chart.getByText(t("No completed time this month.")).waitFor();
+  assert.equal(await chart.locator("summary").count(), 0);
+  await projects.getByRole("button", { name: t("This year") }).click();
+  assert.equal(await total.innerText(), hours(51 * 60, locale));
+  assert.equal(
+    await earnings.getByRole("button", { pressed: true }).innerText(),
+    t("This month"),
+  );
+
+  await page.clock.setSystemTime(new Date("2026-12-06T23:01:00Z"));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await total.filter({ hasText: hours(3601 + 51 * 60, locale) }).waitFor();
+  await earnings.getByRole("button", { name: t("This year") }).click();
+  await projects.getByRole("button", { name: t("This month") }).click();
+  assert.equal(await total.innerText(), hours(3601, locale));
+  assert.equal(
+    await earnings.getByRole("button", { pressed: true }).innerText(),
+    t("This year"),
+  );
+}
+
 /** Protect both an old envelope and an old form on a refreshed envelope. */
 export async function checkWorkspace(
   page: Page,
@@ -443,13 +473,7 @@ export async function checkWorkspace(
   await checkTrackerRollover(page, locale);
   assert.equal(current().revision, revision);
   await checkReports(page, locale);
-  await goToSection(page, "/");
-  const chart = page.getByRole("region", { name: t("Time by project") });
-  assert.equal(
-    await chart.locator(".bar-row strong").innerText(),
-    hours(3601 + 51 * 60, locale),
-  );
-  assert.equal(await chart.locator("summary").count(), 0);
+  await checkProjectTime(page, locale);
   assert.equal(current().revision, revision);
   await checkTrackerSelection(page, locale);
   const billed = (await read()).entries.filter((e) => e.status === "BILLED");
