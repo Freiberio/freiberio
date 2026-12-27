@@ -111,6 +111,43 @@ function issueReplacement(linked: WorkspaceBackup) {
   });
 }
 
+test("corrections, cancellations and replacements have independent send records", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-20") });
+  const data = receivables([50000], []);
+  const original = data.invoices[0];
+  const mark = {
+    action: "delivery",
+    invoiceId: original.id,
+    number: original.issued!.number,
+    previousId: null,
+    sentOn: "2026-12-03",
+  };
+  const sent = post(data, mark);
+  const corrected = post(sent, change(sent, "details"));
+  const correction = corrected.ledger!.adjustments![0];
+  assert.throws(() => post(corrected, { ...mark, number: correction.number }));
+  const sentCorrection = post(corrected, {
+    ...mark, number: correction.number, sentOn: correction.date,
+  });
+  const linked = post(sentCorrection, change(sentCorrection, "replace"));
+  const cancellation = linked.ledger!.adjustments![1];
+  const sentCancellation = post(linked, {
+    ...mark, number: cancellation.number, sentOn: cancellation.date,
+  });
+  const replacement = issueReplacement(sentCancellation);
+  assert.deepEqual(
+    replacement.invoiceDeliveries!.map((d) => d.number),
+    [mark.number, correction.number, cancellation.number],
+  );
+  assert.deepEqual(replacement.invoices[0], original);
+  const next = replacement.invoices[1];
+  const sentReplacement = post(replacement, {
+    ...mark, invoiceId: next.id, number: next.issued!.number, sentOn: next.issued!.date,
+  });
+  assert.deepEqual(sentReplacement.invoices, replacement.invoices);
+  assert.equal(sentReplacement.invoiceDeliveries!.length, 4);
+});
+
 test("an adjustment accepts reordered fields but rejects a changed original number", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-20") });
   const data = receivables([50000], []);

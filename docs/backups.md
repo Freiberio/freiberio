@@ -66,3 +66,9 @@ On opening a version 5 ledger the browser upgrades to version 6. Each exact hist
 Version 8 includes import profiles and receipts. Both encrypted and plaintext exports retain profile settings, filenames, account references, import totals, transaction IDs and undo status. Keep exports private. Earlier statements have no batch IDs, so the app does not infer a batch from their dates or descriptions. Undo leaves the receipt in the history. To recover removed transactions, reimport the original file or restore a suitable backup.
 
 The optional [refund link](architecture.md#customer-refund-links) uses the existing classification in the encrypted workspace. The current payload version remains 8. Older refunds without a link leave the credit unchanged, even if the reference matches. Restore checks linked invoices, bank rows and dated credit limits. Builds from before refund matching can reject the new field during strict validation. Use a build that supports refund links to open those workspaces and backups.
+
+### Invoice send history
+
+The first [manual send](invoicing-roadmap.md#recording-invoice-delivery) adds an optional `invoiceDeliveries` collection. Existing payload and envelope versions stay unchanged. Older backups open with no recorded sends. Builds predating F2 reject the new collection, so use an F2-capable build for workspaces and backups containing it.
+
+Both exports retain dates and optional recipients, including corrected and cleared values. A plaintext export exposes this history. [Validation](../src/lib/workspace-backup.ts) checks each numbered document and the sequence of edits. An unlocked restore also [protects existing sends](../src/lib/vault/client.ts) against removal or alteration. Lost-key recovery cannot compare the old history. Keep the original PDFs separately.

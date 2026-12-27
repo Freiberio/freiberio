@@ -9,6 +9,11 @@ import { ledgerSchema, emptyLedger } from "./ledger";
 import { finance, validateLedger } from "./ledger-validation";
 import { accountSchema, bankReference, bankTransactionSchema } from "./bank";
 import { checkDocument, issuedSchema } from "./invoice-issue";
+import {
+  manualDeliverySchema,
+  validDeliveryChange,
+  type ManualDelivery,
+} from "./invoice-delivery";
 import { invoiceNumber, numberingSchema, logoSchema } from "./invoice-number";
 import { z } from "zod";
 
@@ -112,7 +117,7 @@ const lineSchema = z.strictObject({
   sourceEntries: z.array(sourceSchema).max(500),
 });
 
-const invoiceSchema = z.strictObject({
+export const invoiceSchema = z.strictObject({
   id,
   clientId: id,
   clientName: text(120),
@@ -156,6 +161,7 @@ export const workspaceBackupSchema = z.strictObject({
   projects: z.array(projectSchema).max(100_000),
   entries: z.array(entrySchema).max(100_000),
   invoices: z.array(invoiceSchema).max(100_000),
+  invoiceDeliveries: z.array(manualDeliverySchema).max(100_000).optional(),
 });
 
 /**
@@ -265,7 +271,7 @@ export function parseWorkspaceBackup(input: unknown): WorkspaceBackup {
   );
   // Invoices and corrections share one counter. Two documents can display
   // different prefixes or years and still have reused the same sequence.
-  const numbers = new Set<string>();
+  const documents = new Map<string, { invoiceId: string; date: string }>();
   const issuedLines = new Set<string>();
   const sequences = new Set<number>();
   for (const invoice of data.invoices) {
@@ -275,7 +281,7 @@ export function parseWorkspaceBackup(input: unknown): WorkspaceBackup {
       numbering &&
         doc.numbering.next < numbering.next &&
         !sequences.has(doc.numbering.next) &&
-        !numbers.has(doc.number),
+        !documents.has(doc.number),
     );
     try {
       checkDocument(invoice, doc);
@@ -283,7 +289,7 @@ export function parseWorkspaceBackup(input: unknown): WorkspaceBackup {
       throw new Error(invalidBackupMessage);
     }
     sequences.add(doc.numbering.next);
-    numbers.add(doc.number);
+    documents.set(doc.number, { invoiceId: invoice.id, date: doc.date });
     invoice.lines.forEach((l) => issuedLines.add(l.id));
   }
   const adjustments = data.ledger?.adjustments;
@@ -316,7 +322,7 @@ export function parseWorkspaceBackup(input: unknown): WorkspaceBackup {
         numbering &&
         a.numbering.next < numbering.next &&
         a.numbering.next > doc.numbering.next &&
-        !numbers.has(a.number) &&
+        !documents.has(a.number) &&
         !sequences.has(a.numbering.next) &&
         !reversals.has(a.originalId) &&
         a.previous === (addresses.get(a.originalId) ?? doc.buyer.addressLine1),
@@ -328,9 +334,25 @@ export function parseWorkspaceBackup(input: unknown): WorkspaceBackup {
       requireValid(!a.address);
       reversals.set(a.originalId, a.kind === "replace" ? a.numbering.next : 0);
     }
-    numbers.add(a.number);
+    documents.set(a.number, { invoiceId: a.originalId, date: a.date });
     sequences.add(a.numbering.next);
   }
+
+  // A correction and its original share an invoice ID but travel separately.
+  // Check the number against the validated documents before replaying edits.
+  if (data.invoiceDeliveries) {
+    unique(data.invoiceDeliveries);
+    const latest = new Map<string, ManualDelivery>();
+    for (const delivery of data.invoiceDeliveries) {
+      const doc = documents.get(delivery.number);
+      requireValid(
+        doc?.invoiceId === delivery.invoiceId &&
+          validDeliveryChange(delivery, latest.get(delivery.number), doc.date),
+      );
+      latest.set(delivery.number, delivery);
+    }
+  }
+
   const replaced = new Set<string>();
   for (const i of data.invoices)
     if (i.replacementOf) {

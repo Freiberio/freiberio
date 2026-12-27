@@ -29,6 +29,7 @@ import {
   type VaultEnvelope,
 } from "./format";
 import { readData, writeData } from "./data";
+import { previewInvoice } from "./invoices";
 import { DataError } from "./workspace";
 import { checkForm } from "./form-conflicts";
 
@@ -318,7 +319,8 @@ async function save(
 }
 
 /**
- * A valid older backup may erase an issued document or reuse a number.
+ * A valid older backup may erase an issued document, its send history or
+ * reuse a number.
  * Compare each parsed record by ID, including line order and any key order
  * that survived parsing. Lost-key replacement cannot see the old history.
  * See docs/architecture.md#comparing-saved-records.
@@ -327,6 +329,19 @@ function checkRestoreHistory(
   current: WorkspaceBackup,
   restored: WorkspaceBackup,
 ) {
+  const deliveries = new Map(
+    restored.invoiceDeliveries?.map((delivery) => [delivery.id, delivery]),
+  );
+  if (
+    current.invoiceDeliveries?.some(
+      (delivery) =>
+        JSON.stringify(delivery) !== JSON.stringify(deliveries.get(delivery.id)),
+    )
+  )
+    throw new DataError(
+      "This restore would change or remove invoice send records.",
+    );
+
   const byId = new Map(restored.invoices.map((i) => [i.id, i]));
   const adjustments = new Map(
     restored.ledger?.adjustments?.map((a) => [a.id, a]),
@@ -447,6 +462,12 @@ export async function workspaceRequest(
       if (options.method !== "POST" || typeof options.body !== "string")
         throw new DataError("Invalid request.");
       const input = JSON.parse(options.body);
+      if (url.pathname === "/api/invoices" && input?.action === "preview") {
+        // The local body carries unsaved fields. Like a detail read, refresh
+        // first and return before the encrypted save path.
+        await refresh(original, epoch, options.signal);
+        return Response.json(previewInvoice(original.backup, input.draft));
+      }
       checkForm(original.backup, url.pathname, input);
       if (url.pathname === "/api/backups") {
         // Refresh first, then compare with the current backup the user downloaded.

@@ -251,7 +251,11 @@ export function TimeEntryRow({
               title={t("Open linked invoice")}
               href={invoicePath(entry.invoiceLine.invoiceId)}
             >
-              {t(entry.status === "BILLED" ? "Issued" : "In draft")}
+              {t(
+                entry.status === "BILLED"
+                  ? "Issued"
+                  : tracker ? "In draft" : "In draft invoice",
+              )}
             </WorkspaceLink>
           )}
         </div>

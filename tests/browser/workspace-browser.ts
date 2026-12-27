@@ -205,7 +205,7 @@ async function checkReports(page: Page, locale: Locale) {
     };
   });
   assert.deepEqual(layout, { count: 4, oneLine: true, fits: true });
-  const draft = rows.first().getByRole("link", { name: t("In draft") });
+  const draft = rows.first().getByRole("link", { name: t("In draft invoice"), exact: true });
   assert.equal(await draft.getAttribute("href"), "/invoices/invoice-1");
   assert.equal(
     await page.locator(".report-cards .metric strong").first().innerText(),

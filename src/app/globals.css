@@ -5203,6 +5203,64 @@ html:has(.drawer[open]) {
 .invoice-list-row .invoice-list-total {
   text-align: right;
 }
+.invoice-send {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.invoice-send:not(.compact) {
+  padding: 12px 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.invoice-send-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.88rem;
+}
+.invoice-send.compact .invoice-send-line {
+  margin-top: 5px;
+  justify-content: flex-start;
+  gap: 0 10px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.invoice-send-line .text-button {
+  font-size: inherit;
+  font-weight: 600;
+  text-align: left;
+}
+.invoice-send .modal-footer {
+  flex-wrap: wrap;
+}
+.invoice-send .finance-stack .inline-check {
+  justify-content: flex-start;
+}
+@media (max-width: 520px) {
+  .invoice-send .modal-footer .button {
+    flex: 1 1 auto;
+  }
+}
+.invoice-send details {
+  margin-top: 8px;
+  font-size: 0.83rem;
+}
+.invoice-send summary {
+  cursor: pointer;
+  color: var(--accent-text);
+}
+.invoice-send details p {
+  margin: 8px 0 0;
+}
+.invoice-send details small {
+  color: var(--muted);
+}
+.finance-stack article > .invoice-send {
+  margin-top: 12px;
+}
 .invoice-identity summary,
 .report-extra summary,
 .project-rate summary,

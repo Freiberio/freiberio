@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { prepareAdjustment, type Adjustment } from "@/lib/invoice-adjustment";
+import { InvoiceDelivery } from "./invoice-delivery";
 import type { DraftInvoice } from "@/lib/invoices";
 import type { ReviewContext } from "@/lib/invoice-issue";
 import { writeLocal } from "@/lib/vault/local";
@@ -234,6 +235,7 @@ export function InvoiceAdjustments({
           >
             {t("Download PDF")} · {a.number}
           </button>
+          <InvoiceDelivery invoice={invoice} document={a} onSaved={onAdjusted} />
         </article>
       ))}
       {invoice.replacementId && (

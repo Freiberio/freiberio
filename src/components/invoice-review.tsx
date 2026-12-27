@@ -7,10 +7,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { InvoicePayments } from "./invoice-payments";
 import { InvoiceAdjustments } from "./invoice-adjustments";
+import { InvoiceDelivery } from "./invoice-delivery";
 import { Download, ArrowLeft } from "lucide-react";
 import { TermHelp } from "./term-help";
 import { useLanguage } from "./language-provider";
-import type { DraftInvoice } from "@/lib/invoices";
+import type { DraftInput, DraftInvoice } from "@/lib/invoices";
 import {
   initialReview,
   prepareDocument,
@@ -95,12 +96,14 @@ export function QuickPdf({ invoice }: { invoice: DraftInvoice }) {
 export function InvoiceReview({
   invoice,
   context,
+  draft,
   onBack,
   onIssued,
   onAdjusted,
 }: {
   invoice: DraftInvoice;
   context: ReviewContext;
+  draft?: DraftInput;
   onBack: () => void;
   onIssued: (i: DraftInvoice) => void;
   onAdjusted: (data: { invoice: DraftInvoice; context: ReviewContext }) => void;
@@ -159,17 +162,17 @@ export function InvoiceReview({
   }
 
   /**
-   * Send the reviewed document and draft version together. The vault checks that the
-   * current state still produces the document the user approved.
+   * For unsaved work the vault needs both the editable input and the PDF's line
+   * values. A saved draft can be identified by its version alone.
    */
   async function issue() {
     if (!verified || !url || problem || busy) return;
     setBusy(true);
     try {
       const response = await writeLocal("invoices", {
-        action: "issue",
-        id: invoice.id,
-        version: invoice.version,
+        ...(draft
+          ? { action: "issue-preview" as const, draft, preview: invoice }
+          : { action: "issue" as const, id: invoice.id, version: invoice.version }),
         review,
         document: doc,
         confirmed: true,
@@ -233,6 +236,9 @@ export function InvoiceReview({
             </strong>
           </div>
           {issued && (
+            <InvoiceDelivery invoice={invoice} document={issued} onSaved={onAdjusted} />
+          )}
+          {issued && (
             <InvoiceAdjustments
               invoice={invoice}
               context={context}
@@ -260,7 +266,7 @@ export function InvoiceReview({
           {issued ? (
             <p>
               {t(
-                "Issued invoices are read-only. Linked time is billed. No email was sent.",
+                "Issued invoices are read-only. Linked time is billed.",
               )}
             </p>
           ) : (

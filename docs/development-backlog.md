@@ -171,10 +171,10 @@ Keep the first release focused on Freiberufler in Germany using EÜR. Continue t
 
 ## Reports and invoice delivery
 
-**Resume at F2.** Start with [manual delivery recording](invoicing-roadmap.md#recording-invoice-delivery) and agree on the status labels before changing the saved format. F1 is complete. Sending invoices, tracking delivery and hosted file storage are still planned.
+**Resume at F3.** Decide when to retain the original PDF and how to verify it through backup and restore. F2 records external sends. Sending email from Freiberio is planned for F5, after original files and recipient access.
 
 - [x] **F1 · Read-only Reports.** Reports retains filters, totals, pagination, CSV export and invoice links. Tracker owns editing, bulk billing and creating invoices from selected time. Home shows the top five projects by completed time this month or this year. See the [workspace checks](testing.md#workspace-screens).
-- [ ] **F2 · Delivery status.** How should the invoice list distinguish an issued but unsent invoice from a sent, unpaid one? Support **Mark as sent** for external delivery. How should users record or correct the date and recipient without changing the issued document, billed time or payment history?
+- [x] **F2 · Delivery status.** Filter issued invoices by **No send recorded** or **Sent manually**. [Record or correct an external send](invoicing-roadmap.md#recording-invoice-delivery) with its date and optional recipient. Each numbered document has independent history.
 - [ ] **F3 · Original PDFs.** Should the browser preserve the exact PDF at issue or first delivery? Cover downloads, resends, corrections and cancellations. Can the existing [encrypted file store](encryption.md#supporting-documents) preserve each original through backup and restore?
 - [ ] **F4 · Recipient access.** Compare an attachment with a protected download against the [browser encryption boundary](encryption.md#what-the-server-can-see). What would the app server and mail provider learn? How could a recipient open just one invoice without a workspace key? How would access expire or be revoked?
 - [ ] **F5 · Sending.** Confirm the recipient before sending. Use the [proposed SES event meanings](invoicing-roadmap.md#email-delivery-events) to record **Sent** automatically. How can the user retry after a lost response without sending twice or issuing another number?

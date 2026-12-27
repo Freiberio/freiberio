@@ -11,6 +11,7 @@ import { parseHourlyRate, rateInput, type CurrencyCode } from "./billing";
 
 export const MAX_INVOICE_MINOR = 2_000_000_000;
 export const MAX_INVOICE_ENTRIES = 500;
+export const INVOICES_PER_PAGE = 25;
 const SCALE = 1_000_000n;
 const id = z.string().min(1).max(100);
 export const lineSchema = z.object({
@@ -95,6 +96,9 @@ export type DraftSummary = {
   cancelled?: boolean;
   credit?: number;
   adjustments?: import("./invoice-adjustment").Adjustment[];
+  // Lists include only the original's latest mark. Detail reads include
+  // the complete history for this invoice and its numbered adjustments.
+  deliveries?: import("./invoice-delivery").ManualDelivery[];
   outstanding?: number;
   received?: number;
   issued?: import("./invoice-issue").Issued;
