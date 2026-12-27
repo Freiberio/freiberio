@@ -27,20 +27,60 @@ import { projectColorCss } from "@/lib/project-colors";
 import { bankClassificationPath, invoicePath, profilePaths, taxReviewPath, workspacePaths } from "@/lib/routes";
 import { WorkspaceLink } from "./navigation";
 
-/** Project time covers all dates, independently of the earnings period. */
-function ProjectTime({ time }: { time: DashboardData["projectTime"] }) {
+type Period = "month" | "year";
+
+/** Each card owns its selection so the two periods can be compared side by side. */
+function PeriodSwitch({
+  label,
+  period,
+  onChange,
+}: {
+  label: string;
+  period: Period;
+  onChange: (period: Period) => void;
+}) {
+  const { t } = useLanguage();
+  return (
+    <div className="home-period-switch" role="group" aria-label={label}>
+      {(["month", "year"] as const).map((value) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={period === value}
+          onClick={() => onChange(value)}
+        >
+          {t(value === "month" ? "This month" : "This year")}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ProjectTime({ data }: { data: Pick<DashboardData, Period> }) {
   const { t, hours } = useLanguage();
-  if (!time.topProjects.length) return null;
+  const [period, setPeriod] = useState<Period>("month");
+  const time = data[period].projectTime;
+
+  // An empty month must still offer access to work from earlier in the year.
+  if (!data.year.projectTime.topProjects.length) return null;
 
   return (
     <section className="home-card project-breakdown" aria-labelledby="project-time-title">
       <header className="home-card-heading">
         <h2 id="project-time-title">
           <ChartNoAxesGantt size={19} aria-hidden="true" />
-          {t("Time by project")}
+          {t("Time by project")}{" "}
+          <span className="count-badge">{t("Top 5")}</span>
         </h2>
-        <span className="home-muted">{t("Top 5 · completed entries across all dates")}</span>
+        <PeriodSwitch
+          label={t("Project time period")}
+          period={period}
+          onChange={setPeriod}
+        />
       </header>
+      {!time.topProjects.length && (
+        <p className="home-muted">{t("No completed time this month.")}</p>
+      )}
       {time.topProjects.map((project) => (
         <div className="bar-row" key={project.id}>
           <span title={project.name}>{project.name}</span>
@@ -74,7 +114,7 @@ export function HomeDashboard({
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const [period, setPeriod] = useState<"month" | "year">("month");
+  const [period, setPeriod] = useState<Period>("month");
   const [labels, setLabels] = useState({
     month: t("This month"),
     year: t("This year"),
@@ -199,22 +239,11 @@ export function HomeDashboard({
                   <TrendingUp size={19} aria-hidden="true" />{" "}
                   {t("Estimated earnings")}
                 </h2>
-                <div
-                  className="home-period-switch"
-                  role="group"
-                  aria-label={t("Earnings period")}
-                >
-                  {(["month", "year"] as const).map((value) => (
-                    <button
-                      key={value}
-                      type="button"
-                      aria-pressed={period === value}
-                      onClick={() => setPeriod(value)}
-                    >
-                      {t(value === "month" ? "This month" : "This year")}
-                    </button>
-                  ))}
-                </div>
+                <PeriodSwitch
+                  label={t("Earnings period")}
+                  period={period}
+                  onChange={setPeriod}
+                />
               </header>
               <p className="home-period-label">
                 {labels[period]} {t("· before VAT")}
@@ -294,7 +323,7 @@ export function HomeDashboard({
             </section>
           </div>
 
-          <ProjectTime time={data.projectTime} />
+          <ProjectTime data={data} />
 
           <div className="home-detail-grid">
             <section className={data.draftCount ? "home-card" : "home-card home-no-drafts"} aria-labelledby="drafts-title">

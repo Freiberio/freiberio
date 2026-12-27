@@ -340,6 +340,44 @@ test("the timer storage limit rejects impossible starts and leaves an old timer 
   assert.equal(restored.data.entries[0].durationSeconds, 60);
 });
 
+test("Home ranks project time by local start date for the month and year", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 6, 15, 12) });
+  const { h, client, project } = populated();
+  h.write("workspace", {
+    action: "save-project",
+    name: "Admin",
+    clientId: client.id,
+    billable: false,
+  });
+  const admin = h.data.projects[1];
+  function record(projectId: string, start: Date, minutes: number) {
+    h.write("workspace", {
+      ...manual(projectId),
+      status: "NON_BILLABLE",
+      startedAt: start.toISOString(),
+      endedAt: new Date(start.getTime() + minutes * 60_000).toISOString(),
+    });
+  }
+
+  // Crossing midnight never splits the entry between periods.
+  record(project.id, new Date(2025, 11, 31, 23, 45), 30);
+  record(admin.id, new Date(2026, 0, 1), 60);
+  record(admin.id, new Date(2026, 5, 30, 23, 45), 30);
+  record(project.id, new Date(2026, 6, 1), 45);
+
+  const { month, year } = await h
+    .read("dashboard?" + new URLSearchParams(dashboardPeriod(new Date())))
+    .json();
+  assert.equal(month.projectTime.totalSeconds, 45 * 60);
+  assert.equal(month.projectTime.totalSeconds, month.trackedSeconds);
+  assert.equal(month.projectTime.topProjects.length, 1);
+  assert.equal(month.projectTime.topProjects[0].id, project.id);
+  assert.equal(year.projectTime.totalSeconds, 135 * 60);
+  assert.equal(year.projectTime.totalSeconds, year.trackedSeconds);
+  assert.equal(year.projectTime.topProjects[0].id, admin.id);
+  assert.equal(year.projectTime.topProjects[0].seconds, 90 * 60);
+});
+
 test("Reports and draft selection include future ends while Home waits for the end instant", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-14T10:00:00Z") });
   const { h, client, project } = populated();
@@ -356,7 +394,7 @@ test("Reports and draft selection include future ends while Home waits for the e
   const home = (workspace = h) =>
     workspace.read("dashboard?" + new URLSearchParams(dashboardPeriod(new Date()))).json();
   assert.deepEqual((await home()).readyToInvoice, { count: 0, seconds: 0 });
-  assert.deepEqual((await home()).projectTime.topProjects, []);
+  assert.deepEqual((await home()).month.projectTime.topProjects, []);
 
   // A reservation excludes time from Ready to invoice but still counts
   // towards completed project time once the end instant has passed.
@@ -380,7 +418,7 @@ test("Reports and draft selection include future ends while Home waits for the e
   t.mock.timers.tick(3600_000);
   assert.deepEqual((await home()).readyToInvoice, { count: 1, seconds: 7200 });
   assert.deepEqual((await home(draft)).readyToInvoice, { count: 0, seconds: 0 });
-  assert.equal((await home(draft)).projectTime.totalSeconds, 7200);
+  assert.equal((await home(draft)).month.projectTime.totalSeconds, 7200);
 });
 
 test("future ends count in full and non-billable reports filter entries, totals and CSV", async (t) => {
@@ -419,7 +457,7 @@ test("future ends count in full and non-billable reports filter entries, totals 
   const home = await h
     .read("dashboard?" + new URLSearchParams(dashboardPeriod(new Date())))
     .json();
-  assert.equal(home.projectTime.totalSeconds, 16 * 3600 + 3601);
+  assert.equal(home.month.projectTime.totalSeconds, 16 * 3600 + 3601);
 });
 
 // Capture the current discrepancy until the draft save prompts for review.
@@ -600,7 +638,8 @@ test("all-time unbilled seconds include drafts while ready time excludes them", 
   assert.equal(report.groups[0]._sum.durationSeconds, 31 * 3600);
   assert.equal((await h.read("workspace?q=Ready").json()).draftSeconds, 0);
 });
-test("browser reports and dashboard include all entries, maintain currencies and translate only generated labels", async () => {
+test("browser reports and dashboard include all entries, maintain currencies and translate only generated labels", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 6, 15, 12) });
   const { h, client, project } = populated();
   for (let n = 0; n < 55; n++)
     h.write(
@@ -621,7 +660,7 @@ test("browser reports and dashboard include all entries, maintain currencies and
   assert.equal(dashboard.month.entryCount, 55);
   assert.equal(dashboard.month.earnings[0].amountMinor, 5500);
   assert.equal(dashboard.readyToInvoice.count, 55);
-  assert.equal(dashboard.projectTime.topProjects[0].seconds, 55 * 60);
+  assert.equal(dashboard.month.projectTime.topProjects[0].seconds, 55 * 60);
   h.write("workspace", {
     action: "archive-client",
     id: client.id,
@@ -631,7 +670,7 @@ test("browser reports and dashboard include all entries, maintain currencies and
     .read("dashboard?" + new URLSearchParams(dashboardPeriod(new Date())))
     .json();
   assert.equal(archived.month.entryCount, 55);
-  assert.deepEqual(archived.projectTime, dashboard.projectTime);
+  assert.deepEqual(archived.month.projectTime, dashboard.month.projectTime);
 });
 test("profile sections can be saved before business details without changing other sections", () => {
   const h = harness();

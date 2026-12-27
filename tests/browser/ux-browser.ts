@@ -258,6 +258,10 @@ export async function captureUX(
     } else await routeTo("/" + route);
     await bothThemes(route || "home", selector);
     if (route === "" && await page.locator(".project-breakdown").count()) {
+      const chart = page.locator(".project-breakdown");
+      if (!(await chart.locator(".bar-track").count())) {
+        await chart.getByRole("button", { name: t("This year") }).click();
+      }
       await bothThemes("chart", ".bar-track");
     }
   }
