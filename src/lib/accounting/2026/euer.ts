@@ -58,6 +58,7 @@ export function rentEuerYear(item: Item, paidOn: string): number | null {
  * Split each line’s paid share into cost, input VAT and private use.
  * @param paid - Total paid through this instalment in minor units. Subtract the prior
  *   result to get the postings for this payment alone.
+ * @throws RangeError if a nonzero payment has no items to receive it.
  */
 export function cumulativeShares(items: Impact[], paid: number) {
   const gross = distribute(items, paid);

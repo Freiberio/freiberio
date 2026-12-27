@@ -10,6 +10,7 @@ import { workspaceRead } from "../../src/lib/vault/workspace";
 import {
   emptyFilters,
   invoiceSelectionClient,
+  localMidnight,
   reportDates,
   workspaceQuery,
 } from "../../src/lib/workspace-time";
@@ -40,7 +41,7 @@ test("report shortcuts run from the local Monday or first of the month through t
   assert.ok(!params.has("from") && !params.has("to"));
 });
 
-test("one inclusive local day covers both the short and long clock-change Sundays", () => {
+test("Reports and Tracker agree on local midnight across both clock-change Sundays", () => {
   const zone = process.env.TZ;
   process.env.TZ = "Europe/Berlin";
   try {
@@ -56,6 +57,21 @@ test("one inclusive local day covers both the short and long clock-change Sunday
       const params = new URLSearchParams(query);
       assert.equal(params.get("from"), from);
       assert.equal(params.get("to"), to);
+
+      const start = Date.parse(from);
+      const next = Date.parse(to);
+      const tracker = (time: number) =>
+        workspaceQuery("tracker", 2, emptyFilters, localMidnight(time));
+      const sunday = tracker(start);
+      assert.equal(new URLSearchParams(sunday.query).get("today"), from);
+      assert.deepEqual(tracker(next - 1), sunday);
+
+      const monday = tracker(next);
+      const boundaries = new URLSearchParams(monday.query);
+      assert.equal(boundaries.get("today"), to);
+      assert.equal(boundaries.get("week"), to);
+      assert.equal(monday.weekStart, next);
+      assert.equal(boundaries.get("page"), "2");
     }
   } finally {
     if (zone === undefined) delete process.env.TZ;

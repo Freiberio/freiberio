@@ -53,7 +53,11 @@ Read [bank-workflow.test.ts](../tests/unit/bank-workflow.test.ts) and [expense-d
 | One standard line and one foreign VAT line | Keep the shared dates while the standard line has deductible input VAT. Hide them when neither line needs a period. Keep the entered foreign rate when switching treatments. |
 | A debit with an original foreign amount is partly used | Never infer a foreign remainder from the original amount. Preserve independently edited payment shares when changing the bill total. |
 
-For the local adapter, [vault-client.test.ts](../tests/unit/vault-client.test.ts) checks queued copies, cancelled reads, the CSV response, encrypted writes, file reuse and error statuses. Its held reads cover a refresh ahead of a save, a same-key reopen and a delayed 401. Check that the old session sends no new PUT, file request or export read. In the held PUT case the remote revision advances, but the reopened session must read it before a new save can succeed. [Form conflict tests](../tests/unit/form-conflicts.test.ts) cover projects, clients, time entries, effective dates and numbering. [Issue and restore tests](../tests/unit/invoice-issue.test.ts) exercise [JSON comparisons](architecture.md#comparing-saved-records).
+For the local adapter, [vault-client.test.ts](../tests/unit/vault-client.test.ts) checks queued copies, cancelled reads, the CSV response, encrypted writes, file reuse and error statuses. After submission, changing the file list must leave the saved expense and the one-PDF limit for an external sale intact.
+
+Held reads cover a refresh ahead of a save, a same-key reopen and a delayed 401. Check that the old session sends no new PUT, file request or export read. In the held PUT case the remote revision advances, but the reopened session must read it before a new save can succeed.
+
+[Form conflict tests](../tests/unit/form-conflicts.test.ts) cover projects, clients, time entries, effective dates and numbering. Check [document comparisons](architecture.md#comparing-saved-records) alongside the [issue and restore](../tests/unit/invoice-issue.test.ts) and [adjustment](../tests/unit/invoice-adjustments.test.ts) tests. Reordering fields must preserve approval. Reversing line notices or changing a saved address must still fail.
 
 ## Bank operation regression tests
 
@@ -111,9 +115,11 @@ Run these checks before and after changes to [the workspace](architecture.md#wor
 | Command | What to check |
 | --- | --- |
 | `node --import tsx tests/unit/workspace-time.test.ts` | Monday and month boundaries, 23- and 25-hour days, local query fields and eligibility after a selected row changes. |
-| `WORKSPACE_TEST=1 node --import tsx tests/browser/timer-browser.ts` | [Workspace scenarios](../tests/browser/workspace-browser.ts) in English and German. Check that the time bar and entry groups fill the padded workspace up to its standard 1,640 px limit. Select across pages, export a full day and retry a refused bulk update. Two tabs exercise an envelope conflict and a [stale form](codebase-review.md#confirmed-lost-edit-in-two-tabs). Keep the typed note, reject the stale rename locally and verify both changes after reopening. Cancel and confirm a profile section reload with a second draft open. Hold a read over a cross-tab lock and same-key reopen. Only a fresh edit may send a PUT. A failed Bank read must replace the loading status with an error and allow a fresh read. |
+| `WORKSPACE_TEST=1 node --import tsx tests/browser/timer-browser.ts` | [Workspace scenarios](../tests/browser/workspace-browser.ts) in English and German. Check [Tracker rollover](codebase-review.md#tracker-totals-after-midnight), the 1,640 px workspace limit, page selection, full-day export and recovery from a refused bulk update or a failed Bank read. Two tabs exercise envelope conflicts, [stale forms](codebase-review.md#confirmed-lost-edit-in-two-tabs), independent profile drafts and a [lock during a queued edit](codebase-review.md#queued-edits-across-a-lock). |
 | `node --import tsx tests/browser/invoice-browser.ts` | [Invoice checks](../tests/browser/invoice-browser.ts) first reproduce the [restored draft mismatch](codebase-review.md#restored-draft-prices), then release the linked time by deleting the fictional draft. Stage it again from Tracker on English desktop and Reports on German mobile. Both paths continue through issue and PDF download. |
 | `BANK_TEST_MATRIX=1 BANK_TEST_PROJECTS=1 node --import tsx tests/browser/bank-browser.ts` | [Project filters](../tests/browser/projects-browser.ts), archive visibility, defaults for new projects and reselecting navigation badges in both languages on desktop and mobile. |
+
+For Tracker, `checkTrackerRollover` keeps an unsaved description across midnight, simulates a return on Monday and checks both totals after a manual refresh. The vault revision must stay unchanged. `checkPendingStop` holds a Sunday save until Monday’s read has queued. The completed row must appear without bringing Sunday’s hour into either total.
 
 ## Bank and expense browser checks
 

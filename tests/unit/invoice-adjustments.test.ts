@@ -111,6 +111,21 @@ function issueReplacement(linked: WorkspaceBackup) {
   });
 }
 
+test("an adjustment accepts reordered fields but rejects a changed original number", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-20") });
+  const data = receivables([50000], []);
+  const input = change(data, "details");
+  const { originalNumber, numbering, ...rest } = input.document;
+  const { prefix, ...sequence } = numbering;
+  const document = { ...rest, numbering: { ...sequence, prefix }, originalNumber };
+  const saved = post(data, { ...input, document });
+  assert.deepEqual(saved.ledger!.adjustments, [input.document]);
+  assert.throws(
+    () => post(data, { ...input, document: { ...document, originalNumber: "Other" } }),
+    { status: 409 },
+  );
+});
+
 test("a reversal cannot be duplicated, issued from a stale counter or replace the original", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-20") });
   const d = receivables([50000], []);

@@ -9,7 +9,7 @@ import { allocate, receivables } from "../fixtures/receivables";
 import { bankBalances, invoiceBalances, orderInstalments } from "../../src/lib/ledger";
 import { bankWrite } from "../../src/lib/vault/bank";
 import { writeData } from "../../src/lib/vault/data";
-import { summary } from "../../src/lib/accounting";
+import { invoicePreview, summary } from "../../src/lib/accounting";
 import { finance } from "../../src/lib/ledger-validation";
 import { invoicesRead } from "../../src/lib/vault/invoices";
 import { invoiceCredits } from "../../src/lib/ledger";
@@ -20,6 +20,19 @@ const due = (d: ReturnType<typeof receivables>) =>
   d.invoices.map(
     (i) => invoiceBalances(d.ledger).balance(i.id, i.totalMinor!).outstanding,
   );
+
+test("an invoice without lines holds the payment before splitting it", () => {
+  const { ledger, invoices } = finance(
+    allocate(receivables([10000], [11900]), 0, 11900),
+  );
+  const preview = invoicePreview(
+    { ...invoices[0], lines: [] },
+    ledger.payments[0],
+    ledger.conversions[0],
+    "EUR",
+  );
+  assert.deepEqual(preview, { entries: [], reason: "Check the tax treatment." });
+});
 
 test("instalments, excess and invalid amounts", () => {
   const data = receivables([50000], [23800, 35700]);

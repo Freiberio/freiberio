@@ -95,6 +95,8 @@ The [instalment test](../tests/unit/accounting.test.ts) uses a fictional €19.9
 | Second payment | €8.39 | €1.60 | €9.99 |
 | Final invoice | €16.79 | €3.19 | €19.98 |
 
+Each cent needs an item to receive it. A [bill with no items](codebase-review.md#empty-allocation-input) stays in review and contributes nothing to the preview.
+
 ### Choosing a category
 
 Bank and Expenses share the expense category browser. Search in English or German, use the arrows and Enter to choose, or open a group and return with **All groups**. Escape returns focus to the edited item without changing the draft. Supplier matches, recently saved categories and frequently used categories come from the current unlocked workspace. Selecting one changes the item and leaves tax confirmation to you.
@@ -111,7 +113,7 @@ When a new expense resembles a saved bill, expand the possible matches above the
 
 **Complete tax review** includes eligible entries. **Save for later** keeps the record under review. If evidence or a supported treatment is missing, check the reasons in the editor and use **Save for review**. Enter in a field, Ctrl+Enter and ⌘+Enter never grant a new confirmation. Invalid amounts block both saving and confirmation. A failed save keeps the draft open.
 
-**Done** closes a confirmed record without writing. Use **Reopen for review** to deliberately remove its entries from the preview pending another confirmation. **Save changes** preserves confirmation for a note, extra receipt or a new bank link to an unchanged eligible payment. Changes to tax facts or payment amounts can remove previous entries. Check the warning before saving, or review the updated details and confirm explicitly.
+**Done** closes a confirmed record without writing. Use **Reopen for review** to deliberately remove its entries from the preview pending another confirmation. **Save changes** preserves confirmation for a note, extra receipt or a new bank link to an unchanged eligible payment. Changing an amount or reordering items can remove previous entries. [Field order within an item](architecture.md#comparing-saved-records) has no effect. Check the warning before saving, or review the updated details and confirm explicitly.
 
 ### Editing a split
 

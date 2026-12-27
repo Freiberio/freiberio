@@ -129,14 +129,13 @@ export function writeLocal<K extends keyof LocalEdits>(
 
 /**
  * Submit a bank edit inside the unlocked tab. A receipt command settles a sale.
- * Staging adds document IDs to the JSON copy of the command. The originals
- * for an expense or external invoice travel separately. The queue retains
- * the file array by reference, so callers must leave it intact until completion.
+ * The JSON command and list of selected files are captured at submission.
+ * Staging adds document IDs only to the queued copy of an expense or external sale.
  * Preserve the local status code so the drawer can recover from a stale Undo.
  */
 export async function saveBankCommand(
   request: BankRequest,
-  files?: File[],
+  files?: readonly File[],
 ): Promise<
   | { ok: true; result: BankSaveResult }
   | { ok: false; status: number; error: string }

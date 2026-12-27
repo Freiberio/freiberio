@@ -78,7 +78,11 @@ export function useWorkspaceData(query: string, onTimerStart: () => void) {
     }
   }, [query]);
 
+  // A save started on Sunday can finish after Monday's read has queued.
+  // Its follow-up read must use the current view or it can put Sunday back.
+  const refreshAfterWrite = useRef(refresh);
   useEffect(() => {
+    refreshAfterWrite.current = refresh;
     setLoading(true);
     const delay = setTimeout(() => void refresh(), 200);
     return () => clearTimeout(delay);
@@ -134,12 +138,12 @@ export function useWorkspaceData(query: string, onTimerStart: () => void) {
         // Refresh the view without discarding the form or replaying a command.
         // Another save will check the original fields against this new snapshot.
         setError(retryEditMessage);
-        await refresh();
+        await refreshAfterWrite.current();
         return false;
       }
       if (!response.ok) throw new Error(result.error || "Unable to save.");
       if (body.action === "start") onTimerStart();
-      await refresh();
+      await refreshAfterWrite.current();
       signalOtherTabs();
       setNotice(savedMessage(body.action));
       return true;

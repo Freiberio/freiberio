@@ -491,11 +491,31 @@ export type ExpenseDraft = {
 };
 
 /**
+ * Build a temporary comparison key for a draft or the fields selected by
+ * taxFacts. Parsing an unfinished draft would trim text or reject partial
+ * input. Sort only object keys here. Line order breaks rounding ties.
+ */
+export function expenseComparisonKey(records: {
+  expense: Partial<Expense>;
+  assets: Asset[];
+  payments: Payment[];
+}) {
+  return JSON.stringify(records, (_key, value) => {
+    if (value === null || typeof value !== "object" || Array.isArray(value))
+      return value;
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((field) => [field, value[field]]),
+    );
+  });
+}
+
+/**
  * Compare the facts that determine amounts and timing in both the editor and writer.
  * Evidence and bank links can change independently, so callers still have to check
  * eligibility before preserving a confirmed review. JSON omits undefined
- * optional fields. The order of the remaining keys, items, assets and
- * payments matters here. See docs/architecture.md#comparing-saved-records.
+ * options and retains explicit nulls. See docs/architecture.md#comparing-saved-records.
  */
 export function taxFacts(expenseDraft: ExpenseDraft) {
   const {
@@ -507,8 +527,8 @@ export function taxFacts(expenseDraft: ExpenseDraft) {
     rule,
     ...facts
   } = expenseDraft.expense;
-  return JSON.stringify({
-    ...facts,
+  return expenseComparisonKey({
+    expense: facts,
     assets: expenseDraft.assets,
     payments: expenseDraft.payments.map(({ links, ...payment }) => payment),
   });

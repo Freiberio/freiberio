@@ -357,7 +357,7 @@ async function stageOriginals(
   original: Session,
   epoch: number,
   input: WithOriginals,
-  files: File[],
+  files: readonly File[],
 ) {
   const commit: string[] = [];
   const external = input.action === "receipt" && input.external;
@@ -407,8 +407,11 @@ async function stageOriginals(
  */
 export async function workspaceRequest(
   path: string,
-  options: RequestInit & { receipts?: File[] } = {},
+  options: RequestInit & { receipts?: readonly File[] } = {},
 ): Promise<Response> {
+  // The caller can reuse its selection while another request is in flight.
+  // Capture the list now. Only read file bytes after checking the unlock session.
+  const receipts = options.receipts?.slice();
   return sequential(async (epoch) => {
     try {
       options.signal?.throwIfAborted();
@@ -471,13 +474,8 @@ export async function workspaceRequest(
         url.pathname === "/api/bank" &&
         (input.action === "expense" || external)
       ) {
-        if (options.receipts?.length) {
-          commit = await stageOriginals(
-            original,
-            epoch,
-            input,
-            options.receipts,
-          );
+        if (receipts?.length) {
+          commit = await stageOriginals(original, epoch, input, receipts);
         } else {
           input.documents = [];
         }

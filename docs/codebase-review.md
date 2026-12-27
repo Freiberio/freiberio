@@ -76,6 +76,8 @@ A lock cannot retract a PUT already sent. [Checking uncertain outcomes](#ownersh
 
 ## P1 · Add regression cases before extending the affected paths
 
+The [reliability checklist](complexity-reduction-plan.md#after-p7--review-the-documented-bugs) also covers [Tracker rollover](#tracker-totals-after-midnight), [queued receipts](#p7--review-local-dispatch), [empty allocations](#empty-allocation-input) and [field order](#order-sensitive-comparisons).
+
 | Finding | Evidence and next check |
 | --- | --- |
 | **Clearing a missing classification reported success.** | [P1.2 · Fixed 27 December 2026](#clearing-a-missing-classification). Reject a missing transaction or classification before publishing an empty edit. |
@@ -123,7 +125,13 @@ An extreme backdate could start a timer that failed on Stop with a generic backu
 
 Reviewed again on 26 December 2026. The [drawer decision table](testing.md#finance-drawer-decisions) and [module index](architecture.md#module-index) now separate preview rules from UI state and independent validation. Components call [typed local operations](../src/lib/vault/local.ts). The underlying dispatcher still uses JSON and local responses to preserve queue, CSV and error behaviour.
 
-**Remaining review points** include the size of [the bank chooser](../src/components/bank-tax.tsx), response types outside bank saves and [order-sensitive comparisons](architecture.md#comparing-saved-records). A reordered issue request can fail even with equivalent fields. Decide whether to accept that input separately from the rule protecting the order of issued invoice lines. The [financial decisions](#financial-decisions) remain open.
+**Remaining review points** include the size of [the bank chooser](../src/components/bank-tax.tsx) and response types outside bank saves. The [financial decisions](#financial-decisions) remain open.
+
+### Order-sensitive comparisons
+
+**P1.7 · Fixed 27 December 2026.** Moving the invoice number to the end of the approval object produced a 409 even when every value matched. In a separate expense test, the editor requested a fresh review while the bank writer preserved confirmation. The item constructor and the saved record listed identical fields in different orders.
+
+[Invoice issue](../tests/unit/invoice-issue.test.ts) now compares both documents after strict parsing. [Expense checks](../tests/unit/expense-draft.test.ts) compare fields by name even during incomplete edits. A change to business use still reopens review. [Adjustments](../tests/unit/invoice-adjustments.test.ts) and unlocked restore already handled reordered fields through parsing. Their safeguards remain in place. See [comparison rules](architecture.md#comparing-saved-records).
 
 ## P3 · Simplify the expense editor
 
@@ -135,9 +143,11 @@ The [expense sections](architecture.md#expense-editor) share a single parent dra
 
 ### Tracker totals after midnight
 
-Reproduced before and after the split with a simulated Berlin clock and fictional data. Open Tracker on 1 December 2026 at 23:59 with two hours of completed time. Advance to 00:01 on 2 December and refresh from the header. Today still shows two hours. [useWorkspaceView](../src/components/workspace/use-workspace-view.ts) caches the start of the day and Monday until the page, filters or section change. [The clock](../src/components/workspace/use-workspace-clock.ts) advances independently.
+**P1.4 · Fixed 27 December 2026.** A Tracker tab left open from 23:59 on 1 December to 00:01 on 2 December kept yesterday’s two hours under Today, even after a manual refresh. [useWorkspaceView](../src/components/workspace/use-workspace-view.ts) had cached the start of the day and week until the user changed views.
 
-**Follow-up** — Recompute boundaries on date rollover. Test a Monday transition, returning to a sleeping tab and daylight saving changes.
+[The clock](../src/components/workspace/use-workspace-clock.ts) samples device time on each tick, focus and visibility change. A new local day refreshes completed totals and the Monday boundary for running time. Each interval still belongs to its start day. The [browser regression](../tests/browser/workspace-browser.ts) crosses midnight and resumes on Monday with unsaved text. [Date tests](../tests/unit/workspace-time.test.ts) cover both Berlin clock changes.
+
+**A save can span midnight.** Stopping a one-hour timer on Sunday and holding the PUT until Monday exposed a second problem. Both totals went to zero, then back to one hour when the write finished. `mutate` still held Sunday’s query. [useWorkspaceData](../src/components/workspace/use-workspace-data.ts) now uses the current refresh callback after a save or revision conflict. In `checkPendingStop`, the Sunday row must appear on Monday while both totals stay at zero.
 
 ## P5 · Organise accounting calculations
 
@@ -145,9 +155,9 @@ The [accounting modules](architecture.md#accounting-calculations) keep the same 
 
 ### Empty allocation input
 
-Reproduced before and after extraction on 26 December 2026. Calling [distribute](../src/lib/accounting/calculations/allocation.ts) with `([], 1)` returns `[1]` because the recursive base case treats an empty range as one line. No affected worksheet was found. [invoicePreview](../src/lib/accounting/2026/income.ts) rejects an empty invoice, [saved expenses](../src/lib/ledger.ts) require an item and [cumulativeShares](../src/lib/accounting/2026/euer.ts) maps over the original items, so it returns `[]` for that input.
+**P1.6 · Fixed 27 December 2026.** [distribute](../src/lib/accounting/calculations/allocation.ts) treated an empty range as one line. With no items it returned `[0]` for zero paid and `[1]` for one cent. Mapping the result back to the original items in `cumulativeShares` hid the extra share. No affected worksheet was found.
 
-**Follow-up** — Before reusing the helper with potentially empty inputs, decide whether to reject them or return no shares. Cover zero and positive payments separately in the [allocation tests](../tests/unit/accounting-arithmetic.test.ts).
+[Allocation tests](../tests/unit/accounting-arithmetic.test.ts) require one share per item and all paid cents accounted for. Zero paid with no items gives `[]`. A nonzero amount with no items raises `RangeError`. The [purchase](../tests/unit/accounting.test.ts) and [invoice](../tests/unit/receivables.test.ts) previews already withhold postings for empty records before calling the helper.
 
 ## P6 · Naming and consistency
 
@@ -161,7 +171,9 @@ The [finance previews](architecture.md#finance-previews) repeat some checks for 
 
 The [architecture review](architecture.md#local-dispatch-decision) recommends retaining the dispatcher. The [queue fix](#queued-edits-across-a-lock) preserves the local request interface.
 
-**The command and its files have different lifetimes.** In an in-memory check, [saveBankCommand](../src/lib/vault/local.ts) received a fictional expense and one PDF. Changing the supplier and emptying the same file array immediately after submission saved the original supplier with no attachment. The command had already been serialized. File staging read the array later. The [expense editor](../src/components/expenses/expense-evidence.tsx) replaces its array and [incoming payments](../src/components/incoming-payment.tsx) create a fresh one. No dropped attachment was reproduced through either UI. Before adding another caller, decide whether to copy the list on submission and cover that choice in [vault-client tests](../tests/unit/vault-client.test.ts).
+**P1.5 · Fixed 27 December 2026.** An in-memory caller of [saveBankCommand](../src/lib/vault/local.ts) changed the supplier and cleared the file list after submission. The saved expense kept the original supplier but lost its PDF. Clearing two files also let an external sale skip the one-PDF limit. Neither failure was reproduced through the forms. [Expense evidence](../src/components/expenses/expense-evidence.tsx) replaces its selection and [incoming payments](../src/components/incoming-payment.tsx) pass a fresh array.
+
+[workspaceRequest](../src/lib/vault/client.ts) now takes a shallow copy of the selection before joining the queue. This preserves order without copying file contents. [Queue tests](../tests/unit/vault-client.test.ts) clear, replace and extend the caller’s list, inspect the saved links, check reuse of identical files and reject two external PDFs before upload.
 
 ## Remaining documentation gaps
 

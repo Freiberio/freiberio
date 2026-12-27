@@ -1398,6 +1398,7 @@
   "Other expenses": "Sonstige Ausgaben",
   "Check purpose and tax allocation": "Zweck und steuerliche Zuordnung prüfen",
   "Check the amount and rate.": "Prüfe Betrag und Wechselkurs.",
+  "Cannot allocate a payment without any items.": "Ohne Positionen kann die Zahlung nicht aufgeteilt werden.",
   "Check the rate source.": "Prüfe die Kursquelle.",
   "Counterparty": "Zahlungspartner",
   "Original amount": "Ursprungsbetrag",
