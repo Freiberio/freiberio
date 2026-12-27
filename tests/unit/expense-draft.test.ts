@@ -596,7 +596,61 @@ test("a proposed link needs saving even when tax facts and confirmation survive"
   assert.equal(submit(false)?.confirm, "review");
 });
 
-test("tax facts omit evidence and absent optional values but observe property and item order", () => {
+test("the expense editor and writer agree when identical fields arrive in a different order", () => {
+  const { draft } = purchase();
+  draft.expense.external = true;
+  const workspace = bankWrite(exampleBackup(), {
+    action: "expense",
+    revision: 0,
+    ...draft,
+    documents: [],
+    confirm: "confirm",
+  }).backup;
+  const data = finance(workspace);
+  const saved = draftOf(data.ledger, data.ledger.expenses[0]);
+  // newItem and the saved item schema build their fields in different orders.
+  const edited = structuredClone(saved);
+  edited.expense.items = draft.expense.items;
+  const { amount, ...payment } = edited.payments[0];
+  edited.payments[0] = { ...payment, amount };
+  assert.deepEqual(edited, saved);
+  const changes = () =>
+    expenseChanges(edited, {
+      startingDraft: saved,
+      initial: edited,
+      saved,
+      pendingFiles: false,
+      checking: false,
+    });
+  const review = () =>
+    expenseReview(data, edited, { saved, pendingFiles: false });
+  const save = () =>
+    bankWrite(workspace, {
+      action: "expense",
+      revision: data.ledger.revision,
+      ...edited,
+      documents: [],
+      confirm: "keep",
+    }).backup.ledger!.expenses[0];
+
+  assert.equal(save().confirmed, true);
+  assert.equal(review().stillConfirmed, true);
+  assert.deepEqual(changes(), { dirty: false, unchanged: true });
+
+  edited.expense.supplier += " ";
+  assert.equal(changes().dirty, true);
+  edited.expense.supplier = saved.expense.supplier;
+  edited.expense.notes = "Keep this note";
+  assert.deepEqual(changes(), { dirty: true, unchanged: false });
+  assert.equal(review().stillConfirmed, true);
+  assert.equal(save().confirmed, true);
+
+  edited.expense.items[0].business = 5000;
+  assert.equal(review().needsReview, true);
+  assert.equal(save().confirmed, false);
+});
+
+test("tax facts ignore object key order, evidence and absent options but preserve list order", () => {
   const { draft } = purchase();
   draft.expense.items.push(newItem(100));
   const copy = structuredClone(draft);
@@ -612,6 +666,14 @@ test("tax facts omit evidence and absent optional values but observe property an
   copy.expense.items.reverse();
   const { id, ...fields } = copy.expense;
   copy.expense = { ...fields, id };
+  assert.equal(taxFacts(copy), taxFacts(draft));
+
+  draft.payments.push(makePayment(draft.expense, 100));
+  copy.payments = [...draft.payments].reverse();
+  assert.notEqual(taxFacts(copy), taxFacts(draft));
+  copy.payments.reverse();
+  assert.equal(taxFacts(copy), taxFacts(draft));
+  copy.expense.vatDate = null;
   assert.notEqual(taxFacts(copy), taxFacts(draft));
 });
 

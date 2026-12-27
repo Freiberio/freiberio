@@ -124,19 +124,86 @@ test("issue commits one sequence number, party and language snapshots and Billed
   );
 });
 
-test("issue accepts JSON without an optional logo but compares the submitted key order", () => {
+test("issue accepts reordered review fields without an optional logo", () => {
   const { data, request } = sample();
   const input = request();
   input.document.seller.logo = undefined;
   const wire = JSON.parse(JSON.stringify(input));
   assert.equal("logo" in wire.document.seller, false);
-  assert.ok(writeData(data, "/api/invoices", wire).backup.invoices[0].issued);
+  const expected = writeData(data, "/api/invoices", wire).backup;
 
-  const { number, ...rest } = input.document;
-  const reordered = { ...rest, number };
-  assert.deepEqual(reordered, input.document);
+  const { number, seller, labels, ...rest } = wire.document;
+  const { name, ...address } = seller;
+  const { title, ...otherLabels } = labels;
+  const reordered = {
+    ...rest,
+    labels: { ...otherLabels, title },
+    seller: { ...address, name },
+    number,
+  };
+  assert.deepEqual(reordered, wire.document);
+  const saved = writeData(data, "/api/invoices", {
+    ...wire,
+    document: reordered,
+  }).backup;
+  assert.deepEqual(saved.invoices[0].issued, expected.invoices[0].issued);
+  assert.equal(saved.businessProfile!.numbering!.next, 2);
+  assert.equal(saved.entries[0].status, "BILLED");
+});
+
+test("an invalid or changed review still conflicts before consuming a number", () => {
+  const { data, request } = sample();
+  const input = request();
+  const doc = input.document;
+  const { buyer, ...withoutBuyer } = doc;
+  for (const document of [
+    undefined,
+    withoutBuyer,
+    { ...doc, extra: true },
+    { ...doc, seller: { ...doc.seller, logo: null } },
+    { ...doc, buyer: { ...buyer, city: buyer.city + " " } },
+    { ...doc, buyer: { ...buyer, extra: "unexpected" } },
+    { ...doc, labels: { ...doc.labels, total: "Changed" } },
+    { ...doc, labels: { ...doc.labels, extra: "unexpected" } },
+    { ...doc, numbering: { ...doc.numbering, next: 2 } },
+  ]) {
+    assert.throws(
+      () => writeData(data, "/api/invoices", { ...input, document }),
+      {
+        status: 409,
+        message: "The invoice details changed. Reload and review them again.",
+      },
+    );
+  }
+  assert.equal(data.businessProfile!.numbering, undefined);
+  assert.equal(data.entries[0].status, "UNBILLED");
+});
+
+test("issue keeps each approved notice with its invoice line", () => {
+  const { data, request } = sample();
+  const [i] = data.invoices;
+  i.lines.push({
+    ...i.lines[0],
+    id: "exempt",
+    position: 1,
+    description: "Second service",
+    quantity: "1",
+    trackedSeconds: null,
+    sourceEntries: [],
+    amountMinor: 6000,
+    vatRateBasisPoints: 0,
+    vatReasonCode: "EXEMPT",
+    vatReasonText: "Example explanation",
+    vatAmountMinor: 0,
+  });
+  i.subtotalMinor += 6000;
+  i.totalMinor! += 6000;
+  const input = request();
+  assert.notEqual(input.document.notices[0], input.document.notices[1]);
+  assert.ok(writeData(data, "/api/invoices", input).backup.invoices[0].issued);
+  input.document.notices.reverse();
   assert.throws(
-    () => writeData(data, "/api/invoices", { ...input, document: reordered }),
+    () => writeData(data, "/api/invoices", input),
     /invoice details changed/,
   );
 });
@@ -386,10 +453,19 @@ test("restore parses equivalent keys but preserves the line order of an issued i
   );
   assert.equal(writes, 0);
 
+  const edited = structuredClone(saved);
+  edited.invoices[0].issued!.buyer.city = "Another city";
+  parseWorkspaceBackup(edited);
+  assert.equal((await restore(edited)).status, 400);
+  assert.equal(writes, 0);
+
   const copy = structuredClone(saved);
   const { id, ...fields } = copy.invoices[0];
   copy.invoices[0] = { ...fields, id };
-  delete copy.invoices[0].issued!.seller.logo;
+  const issued = copy.invoices[0].issued!;
+  const { city, ...buyer } = issued.buyer;
+  issued.buyer = { ...buyer, city };
+  delete issued.seller.logo;
   assert.equal((await restore(copy)).ok, true);
   assert.equal(writes, 1);
 });

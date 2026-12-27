@@ -76,6 +76,8 @@ A lock cannot retract a PUT already sent. [Checking uncertain outcomes](#ownersh
 
 ## P1 · Add regression cases before extending the affected paths
 
+The [reliability checklist](complexity-reduction-plan.md#after-p7--review-the-documented-bugs) also covers [Tracker rollover](#tracker-totals-after-midnight), [queued receipts](#p7--review-local-dispatch), [empty allocations](#empty-allocation-input) and [field order](#order-sensitive-comparisons).
+
 | Finding | Evidence and next check |
 | --- | --- |
 | **Clearing a missing classification reported success.** | [P1.2 · Fixed 27 December 2026](#clearing-a-missing-classification). Reject a missing transaction or classification before publishing an empty edit. |
@@ -123,7 +125,13 @@ An extreme backdate could start a timer that failed on Stop with a generic backu
 
 Reviewed again on 26 December 2026. The [drawer decision table](testing.md#finance-drawer-decisions) and [module index](architecture.md#module-index) now separate preview rules from UI state and independent validation. Components call [typed local operations](../src/lib/vault/local.ts). The underlying dispatcher still uses JSON and local responses to preserve queue, CSV and error behaviour.
 
-**Remaining review points** include the size of [the bank chooser](../src/components/bank-tax.tsx), response types outside bank saves and [order-sensitive comparisons](architecture.md#comparing-saved-records). A reordered issue request can fail even with equivalent fields. Decide whether to accept that input separately from the rule protecting the order of issued invoice lines. The [financial decisions](#financial-decisions) remain open.
+**Remaining review points** include the size of [the bank chooser](../src/components/bank-tax.tsx) and response types outside bank saves. The [financial decisions](#financial-decisions) remain open.
+
+### Order-sensitive comparisons
+
+**P1.7 · Fixed 27 December 2026.** Moving the invoice number to the end of the approval object produced a 409 even when every value matched. In a separate expense test, the editor requested a fresh review while the bank writer preserved confirmation. The item constructor and the saved record listed identical fields in different orders.
+
+[Invoice issue](../tests/unit/invoice-issue.test.ts) now compares both documents after strict parsing. [Expense checks](../tests/unit/expense-draft.test.ts) compare fields by name even during incomplete edits. A change to business use still reopens review. [Adjustments](../tests/unit/invoice-adjustments.test.ts) and unlocked restore already handled reordered fields through parsing. Their safeguards remain in place. See [comparison rules](architecture.md#comparing-saved-records).
 
 ## P3 · Simplify the expense editor
 

@@ -10,7 +10,7 @@ import { finance } from "../ledger-validation";
 import { adjustmentSchema, prepareAdjustment } from "../invoice-adjustment";
 import { emptyLedger, invoiceBalances } from "../ledger";
 import { berlinDay } from "../invoice-number";
-import { prepareDocument, reviewSchema } from "../invoice-issue";
+import { issuedSchema, prepareDocument, reviewSchema } from "../invoice-issue";
 import { z } from "zod";
 import { type WorkspaceBackup } from "../workspace-backup";
 import { effectiveRate, type CurrencyCode } from "../billing";
@@ -199,8 +199,7 @@ export function invoicesWrite(data: WorkspaceBackup, body: unknown) {
       history.filter((a) => a.originalId === target.id),
       input,
     );
-    // Both adjustments passed through their schema. Issuing below instead
-    // compares the submitted document as received from the review screen.
+    // Both adjustments passed through their schema, including the numbering fields.
     if (JSON.stringify(input) !== JSON.stringify(doc))
       invalid("Reload the invoice and check the number and date.", 409);
     if (doc.kind === "replace") {
@@ -247,11 +246,14 @@ export function invoicesWrite(data: WorkspaceBackup, body: unknown) {
     const customer = data.clients.find((c) => c.id === target.clientId)!;
     // The draft version cannot detect a changed address or a number taken
     // by another invoice. Rebuild the document the user approved before issue.
-    // Keep the submitted JSON order, including per-line notices. An absent
-    // optional logo serializes like undefined. See docs/architecture.md#comparing-saved-records.
     const issued = prepareDocument(target, { profile, customer }, review);
+    // prepareDocument already applied this strict schema. Parse both sides in
+    // field order, preserving the position of each line's notice. A malformed
+    // approval must produce the same conflict as a stale one.
+    const approved = issuedSchema.safeParse(request.document);
     if (
-      JSON.stringify(issued) !== JSON.stringify(request.document) ||
+      !approved.success ||
+      JSON.stringify(issued) !== JSON.stringify(approved.data) ||
       data.invoices.some((i) => i.issued?.number === issued.number)
     )
       invalid(

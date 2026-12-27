@@ -57,7 +57,7 @@ For the local adapter, [vault-client.test.ts](../tests/unit/vault-client.test.ts
 
 Held reads cover a refresh ahead of a save, a same-key reopen and a delayed 401. Check that the old session sends no new PUT, file request or export read. In the held PUT case the remote revision advances, but the reopened session must read it before a new save can succeed.
 
-[Form conflict tests](../tests/unit/form-conflicts.test.ts) cover projects, clients, time entries, effective dates and numbering. [Issue and restore tests](../tests/unit/invoice-issue.test.ts) exercise [JSON comparisons](architecture.md#comparing-saved-records).
+[Form conflict tests](../tests/unit/form-conflicts.test.ts) cover projects, clients, time entries, effective dates and numbering. Check [document comparisons](architecture.md#comparing-saved-records) alongside the [issue and restore](../tests/unit/invoice-issue.test.ts) and [adjustment](../tests/unit/invoice-adjustments.test.ts) tests. Reordering fields must preserve approval. Reversing line notices or changing a saved address must still fail.
 
 ## Bank operation regression tests
 

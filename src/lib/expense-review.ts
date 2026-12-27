@@ -13,6 +13,7 @@ import {
 import type { BankTransaction } from "./bank";
 import {
   exemptFee,
+  expenseComparisonKey,
   receiptOptional,
   taxFacts,
   type ExpenseDraft,
@@ -224,12 +225,14 @@ export function expenseChanges(
 ) {
   const dirty =
     (expenseDraft !== startingDraft &&
-      JSON.stringify(expenseRecords(expenseDraft)) !==
-        JSON.stringify(expenseRecords(startingDraft))) ||
+      expenseComparisonKey(expenseRecords(expenseDraft)) !==
+        expenseComparisonKey(expenseRecords(startingDraft))) ||
     pendingFiles ||
     checking;
   const unchanged =
-    !!saved && !dirty && JSON.stringify(initial) === JSON.stringify(saved);
+    !!saved &&
+    !dirty &&
+    expenseComparisonKey(initial) === expenseComparisonKey(saved);
   return { dirty, unchanged };
 }
 
