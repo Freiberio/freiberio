@@ -50,6 +50,7 @@ export function invoicesRead(data: WorkspaceBackup, params: URLSearchParams) {
         ? {
             ...invoice,
             ...balance(invoice.id, invoice.totalMinor!),
+            pdfs: data.invoicePdfs?.filter((pdf) => pdf.invoiceId === invoice.id),
             deliveries: data.invoiceDeliveries?.filter(
               (delivery) => delivery.invoiceId === invoice.id,
             ),
@@ -152,6 +153,7 @@ export function invoicesRead(data: WorkspaceBackup, params: URLSearchParams) {
   const latest = new Map(
     data.invoiceDeliveries?.map((delivery) => [delivery.number, delivery]),
   );
+  const pdfs = new Map(data.invoicePdfs?.map((pdf) => [pdf.number, pdf]));
   const matches = data.invoices.filter((invoice) => {
     const doc = invoice.issued;
     if (
@@ -180,9 +182,11 @@ export function invoicesRead(data: WorkspaceBackup, params: URLSearchParams) {
       .map((invoice) => {
         if (!invoice.issued) return invoice;
         const delivery = latest.get(invoice.issued.number);
+        const pdf = pdfs.get(invoice.issued.number);
         return {
           ...invoice,
           ...balance(invoice.id, invoice.totalMinor!),
+          pdfs: pdf ? [pdf] : [],
           deliveries: delivery ? [delivery] : [],
         };
       }),

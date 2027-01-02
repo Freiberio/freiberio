@@ -18,9 +18,11 @@ Encrypted files use the authenticated envelope described in [encryption architec
 
 ## Backups with files
 
+[originalFiles](../src/lib/workspace-backup.ts) collects supporting documents and [original invoice PDFs](architecture.md#original-invoice-pdfs), including corrections and cancellations. Even a workspace without a bank ledger can have files. The encrypted snapshot holds their metadata. The plaintext export exposes both the metadata and the files. [Unlocked restore](../src/lib/vault/invoice-pdfs.ts) rejects a removed or changed original by comparing the invoice ID, number, logical file ID, size and digest. A lost-key replacement cannot compare against inaccessible records.
+
 When documents exist, the snapshot and a map of base64url objects are wrapped in a version 1 JSON bundle. The encrypted bundle contains independent ciphertext objects. The optional plaintext bundle includes readable original files. The size limit for the bundle is 240 MiB. The 64 MiB snapshot limit still applies separately. Exports gather the complete inventory, including records outside the current view. An unlocked export checks every original before download. Missing, damaged or extra files block import. A locked download preserves the encrypted inventory for its revision and can only be authenticated later with the key.
 
-Restoration checks all original sizes, types and digests before replacing anything. The browser uploads new encrypted objects under fresh random storage IDs and the destination key, preserving the logical document IDs. The revision-checked save commits those files and archives the previous inventory together. A database-only infrastructure backup is incomplete. Include the private receipt volume in a coordinated restore and keep independent user exports.
+Restoration checks all original sizes, types and digests before replacing anything. The browser uploads new encrypted objects under fresh random storage IDs and the destination key, preserving the logical document IDs. The revision-checked save commits those files and archives the previous inventory together. A database-only infrastructure backup is incomplete. Include the private object storage volume in a coordinated restore and keep independent user exports.
 
 ## Infrastructure recovery drill
 

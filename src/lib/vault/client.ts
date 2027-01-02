@@ -9,6 +9,7 @@ import {
   restoreObjects,
   unpack,
   openFile,
+  originalFilesFit,
   readObject,
   upload,
   inspect,
@@ -17,6 +18,7 @@ import type { BankRequest } from "./bank-commands";
 import type { Receipt } from "../ledger";
 import { z } from "zod";
 import {
+  originalFiles,
   type WorkspaceBackup,
   parseWorkspaceBackup,
 } from "../workspace-backup";
@@ -29,7 +31,8 @@ import {
   type VaultEnvelope,
 } from "./format";
 import { readData, writeData } from "./data";
-import { previewInvoice } from "./invoices";
+import { invoicesRead, previewInvoice } from "./invoices";
+import { checkInvoicePdfHistory, stageInvoicePdf } from "./invoice-pdfs";
 import { DataError } from "./workspace";
 import { checkForm } from "./form-conflicts";
 
@@ -329,6 +332,7 @@ function checkRestoreHistory(
   current: WorkspaceBackup,
   restored: WorkspaceBackup,
 ) {
+  checkInvoicePdfHistory(current, restored);
   const deliveries = new Map(
     restored.invoiceDeliveries?.map((delivery) => [delivery.id, delivery]),
   );
@@ -392,6 +396,10 @@ async function stageOriginals(
       throw new Error("Choose one PDF up to 10 MB.");
     let object = known.find((d) => d.digest === info.digest);
     if (!object) {
+      // Only ledger evidence is eligible for reuse. Capacity also includes
+      // every issued PDF and each new upload on this command.
+      if (!originalFilesFit([...originalFiles(original.backup), ...input.documents, info]))
+        throw new Error("Too many supporting documents or too little private file space.");
       stillOpen(original, epoch);
       object = await upload(
         original.key,
@@ -508,6 +516,24 @@ export async function workspaceRequest(
         url.pathname,
         input,
       );
+      if (
+        url.pathname === "/api/invoices" &&
+        ["issue", "issue-preview", "adjust"].includes(input.action)
+      ) {
+        // The invoice writer has verified the approved number and document.
+        // A failed render, upload or revision check discards the entire edit.
+        const pdf = await stageInvoicePdf(
+          backup,
+          input.document.number,
+          original.key,
+          original.envelope,
+          operations.signal,
+        );
+        const checked = parseWorkspaceBackup(backup);
+        const view = invoicesRead(checked, new URLSearchParams({ id: pdf.invoiceId }));
+        await save(original, epoch, checked, [pdf.file.objectId]);
+        return Response.json(view);
+      }
       await save(original, epoch, backup, commit);
       return Response.json(result);
     } catch (error) {

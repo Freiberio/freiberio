@@ -58,6 +58,8 @@ Read [billing.ts](../src/lib/billing.ts) for `effectiveRate`, [invoices.ts](../s
 
 Read [line arithmetic](../tests/unit/invoices.test.ts), [VAT cases](../tests/unit/vat.test.ts) and [issuance conflicts](../tests/unit/invoice-issue.test.ts). Compare the [notes-only saves](../tests/unit/vault-data.test.ts) with the [restored draft example](codebase-review.md#restored-draft-prices). Explain why the list and editor can show different totals before a save. Check reuse of source time on replacements. In the [comparison rules](architecture.md#comparing-saved-records), explain why moving the number field is harmless but moving a notice can block issue.
 
+Follow [stageInvoicePdf](../src/lib/vault/invoice-pdfs.ts) from [workspaceRequest](../src/lib/vault/client.ts) through `upload`, `openFile` and `save`. In [the PDF tests](../tests/unit/invoice-pdfs.test.ts), find the point at which a failed upload stops the number being consumed. Compare the number, logical file ID, storage ID and digest before and after restore.
+
 Trace **Mark as sent** from [InvoiceDelivery](../src/components/invoice-delivery.tsx) to `recordDelivery` in [vault/invoices.ts](../src/lib/vault/invoices.ts). Read [validDeliveryChange](../src/lib/invoice-delivery.ts) alongside the [retry tests](../tests/unit/invoice-delivery.test.ts). Explain why clearing a mark still leaves a previous record ID.
 
 - [ ] Find where a draft reserves time, where an issued snapshot fixes the language and number, and why a failed issue must leave both the number and time available in their prior state.

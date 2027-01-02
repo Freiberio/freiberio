@@ -7,15 +7,19 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
+import { PDFDocument } from "pdf-lib";
 import { chromium, type Page } from "playwright-core";
 import { switchLanguage } from "./language-browser";
 import { goToSection } from "./workspace-navigation";
 import { exampleBackup } from "../fixtures/workspace-backup";
 import { issuedWorkspace } from "../fixtures/issued-workspace";
+import { vaultObjects } from "../fixtures/vault-objects";
 import { formatRate } from "../../src/lib/billing";
 import { translator, type Locale } from "../../src/lib/i18n";
 import type { WorkspaceBackup } from "../../src/lib/workspace-backup";
+import { openFile } from "../../src/lib/vault/receipts";
 import {
   generateRecoveryKey,
   importRecoveryKey,
@@ -242,10 +246,30 @@ async function main() {
         keyId: randomUUID(),
         revision: 1,
       });
+      const objects = vaultObjects();
+      const commits: string[] = [];
+      await context.route("**/api/vault/objects*", async (route) => {
+        const request = route.request();
+        const bytes = request.postDataBuffer();
+        if (request.method() === "POST")
+          assert.equal(request.headers()["x-vault-key"], stored.keyId);
+        const response = objects.request(request.url(), {
+          method: request.method(),
+          headers: request.headers(),
+          body: bytes ? new Uint8Array(bytes) : null,
+        });
+        await route.fulfill({
+          status: response.status,
+          contentType: response.headers.get("content-type") ?? "application/octet-stream",
+          body: Buffer.from(await response.arrayBuffer()),
+        });
+      });
       await context.route("**/api/vault", async (route) => {
         if (route.request().method() === "PUT") {
           const body = route.request().postDataJSON();
           assert.equal(body.expectedRevision, stored.revision);
+          assert.doesNotMatch(JSON.stringify(body), /TEST-|Ready to issue|invoicePdfs|\.pdf/);
+          if (body.commit) commits.push(...body.commit);
           stored = body.envelope;
           await route.fulfill({ json: { ok: true } });
         } else
@@ -311,7 +335,7 @@ async function main() {
           .click();
         const file = await result;
         assert.equal(await file.failure(), null);
-        return file.suggestedFilename();
+        return file;
       };
       const language = locale === "en" ? "de" : "en";
       const selector = page.getByRole("combobox", {
@@ -348,10 +372,11 @@ async function main() {
       }
       await checkLayout();
       assert.equal(
-        await download(t("Download draft PDF")),
+        (await download(t("Download draft PDF"))).suggestedFilename(),
         translator(language)("Draft") + ".pdf",
       );
       assert.equal(stored.revision, beforeReview);
+      assert.equal(objects.files.size, 0);
       assert.ok(page.url().endsWith("/invoices/new"));
       await page.locator(".invoice-card input[type=checkbox]").check();
       await button(t("Issue invoice")).click();
@@ -374,14 +399,35 @@ async function main() {
       assert.equal(saved.businessProfile!.numbering!.next, 48);
       assert.equal(doc.language, language);
       assert.equal(saved.entries[0].status, "BILLED");
+      assert.equal(saved.invoicePdfs?.length, 1);
+      const { file, number, invoiceId } = saved.invoicePdfs[0];
+      assert.equal(invoiceId, saved.invoices[0].id);
+      assert.equal(number, doc.number);
+      assert.deepEqual(commits, [file.objectId]);
+      const ciphertext = objects.files.get(file.objectId)!;
+      assert.equal(ciphertext.length, file.size + 16);
+      assert.ok(!Buffer.from(ciphertext).includes("%PDF-"));
+      const original = Buffer.from(await openFile(key, stored, file, ciphertext));
+      assert.equal((await PDFDocument.load(original)).getTitle(), doc.labels.title + " · " + number);
       await checkLayout();
-      assert.equal(await download(t("Download PDF")), doc.number + ".pdf");
+      const detail = await download(t("Download PDF"));
+      assert.equal(detail.suggestedFilename(), doc.number + ".pdf");
+      assert.ok(original.equals(await readFile(await detail.path())));
+
+      // Neither download path may need the renderer after issue, even on reload.
+      await context.route("**/fonts/DejaVuSans*.ttf", (route) => route.abort());
       await page.locator('.invoice-editor a[href="/invoices"]').click();
       await page.getByText(doc.number, { exact: true }).waitFor();
       await fits();
+      objects.files.delete(file.objectId);
+      await button("PDF").click();
+      await page.getByText(t("Private file storage is unavailable.")).waitFor();
+      objects.files.set(file.objectId, ciphertext);
       const dl = page.waitForEvent("download");
       await button("PDF").click();
-      assert.equal((await dl).suggestedFilename(), doc.number + ".pdf");
+      const quick = await dl;
+      assert.equal(quick.suggestedFilename(), doc.number + ".pdf");
+      assert.ok(original.equals(await readFile(await quick.path())));
       await checkSendFromList(page, locale, secret, () => decryptWorkspace(key, stored));
       await fits();
       const search = page.getByLabel(t("Search by client or invoice number"));
@@ -400,10 +446,13 @@ async function main() {
       await billed.getByRole("link", { name: t("Issued"), exact: true }).click();
       await page.waitForURL("**/invoices/" + saved.invoices[0].id);
       await page.getByText(doc.number, { exact: false }).first().waitFor();
+      const reloaded = await download(t("Download PDF"));
+      assert.ok(original.equals(await readFile(await reloaded.path())));
       await checkSendCorrection(page, locale);
       await fits();
       const { invoiceDeliveries, ...unchanged } = await decryptWorkspace(key, stored);
       assert.deepEqual(unchanged, saved);
+      assert.deepEqual(commits, [file.objectId]);
       assert.deepEqual(invoiceDeliveries!.map((item) => item.sentOn), [doc.date, doc.date, null]);
       // Only the intercepted test vault changes. The next local read sees two pages.
       stored = await encryptWorkspace(key, issuedWorkspace(Array(26).fill("GBP")), {

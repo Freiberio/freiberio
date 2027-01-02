@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PDFDocument } from "pdf-lib";
 import { exampleBackup } from "../fixtures/workspace-backup";
+import { vaultObjects } from "../fixtures/vault-objects";
 import {
   parseWorkspaceBackup,
   type WorkspaceBackup,
@@ -658,6 +659,8 @@ test("PDF renders multilingual multipage service descriptions and rejects unsupp
 
 /** Reject the first encrypted write, then deliver two identical confirmations. */
 async function checkIssueRetry(data: WorkspaceBackup, request: unknown) {
+  const objects = vaultObjects();
+  const commits: string[] = [];
   const key = await importRecoveryKey(generateRecoveryKey());
   let envelope = await encryptWorkspace(key, data, {
     workspaceId: "issue-test",
@@ -669,13 +672,21 @@ async function checkIssueRetry(data: WorkspaceBackup, request: unknown) {
   try {
     openVault("issue-test", key, envelope, data);
     globalThis.fetch = async (path, init) => {
+      if (typeof path === "string" && path.startsWith("/api/vault/objects"))
+        return objects.request(path, init);
+      if (path === "/fonts/DejaVuSans.ttf" || path === "/fonts/DejaVuSans-Bold.ttf")
+        return new Response(new Uint8Array(await readFile("public" + path)));
       assert.equal(path, "/api/vault");
       if (init?.method === "PUT") {
         const body = JSON.parse(String(init.body));
         assert.deepEqual(Object.keys(body).sort(), [
+          "commit",
           "envelope",
           "expectedRevision",
         ]);
+        assert.equal(body.commit.length, 1);
+        assert.ok(objects.files.has(body.commit[0]));
+        commits.push(body.commit[0]);
         assert.equal(body.expectedRevision, 1);
         if (++writes === 1)
           return Response.json({ error: "Conflict" }, { status: 409 });
@@ -694,6 +705,7 @@ async function checkIssueRetry(data: WorkspaceBackup, request: unknown) {
     assert.deepEqual(afterFailure.backup.invoices, data.invoices);
     assert.equal(afterFailure.backup.entries[0].invoiceLineId, data.entries[0].invoiceLineId);
     assert.equal(afterFailure.backup.businessProfile.numbering, undefined);
+    assert.equal(afterFailure.backup.invoicePdfs, undefined);
     assert.deepEqual(
       (await Promise.all([issue(), issue()])).map((r) => r.status),
       [200, 409],
@@ -703,6 +715,10 @@ async function checkIssueRetry(data: WorkspaceBackup, request: unknown) {
     assert.equal(saved.invoices.length, 1);
     assert.equal(saved.businessProfile!.numbering!.next, 2);
     assert.equal(writes, 2);
+    assert.notEqual(commits[0], commits[1]);
+    assert.equal(saved.invoicePdfs?.length, 1);
+    assert.equal(saved.invoicePdfs[0].file.objectId, commits[1]);
+    assert.equal(objects.files.size, 2);
   } finally {
     lockVault(false);
     globalThis.fetch = real;

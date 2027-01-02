@@ -5,7 +5,7 @@
  */
 
 import "dotenv/config";
-import { unlink } from "node:fs/promises";
+import { readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import {
   upload,
@@ -28,6 +28,8 @@ import {
 } from "../../src/lib/vault/crypto";
 import { createEmptyWorkspace } from "../../src/lib/vault/setup";
 import { exampleBackup } from "../fixtures/workspace-backup";
+import { issuedWorkspace } from "../fixtures/issued-workspace";
+import { stageInvoicePdf } from "../../src/lib/vault/invoice-pdfs";
 
 async function main() {
   const origin = process.env.BETTER_AUTH_URL!;
@@ -245,6 +247,8 @@ async function main() {
     const base = "http://127.0.0.1:3000";
     try {
       globalThis.fetch = async (input, opts = {}) => {
+        if (input === "/fonts/DejaVuSans.ttf" || input === "/fonts/DejaVuSans-Bold.ttf")
+          return new Response(new Uint8Array(await readFile("public" + input)));
         if (
           typeof input !== "string" ||
           !input.startsWith("/api/vault/objects")
@@ -268,11 +272,19 @@ async function main() {
       const ledger = emptyLedger();
       ledger.documents.push(f);
       const snapshot = {
-        ...createEmptyWorkspace(),
+        ...issuedWorkspace(),
         version: 5 as const,
         ledger,
         transactions: [],
       };
+      const number = snapshot.invoices[0].issued!.number;
+      const pdf = await stageInvoicePdf(
+        snapshot, number, newKey, newEnvelope, new AbortController().signal,
+      );
+      assert.equal(
+        (await request("/api/vault/objects?id=" + pdf.file.objectId, cookies[0])).ok,
+        false,
+      );
       const updated = await encryptWorkspace(newKey, snapshot, {
         ...newEnvelope,
         revision: 2,
@@ -284,13 +296,16 @@ async function main() {
           commit,
         });
       assert.equal((await put([crypto.randomUUID()])).ok, false);
-      assert.equal((await put([f.objectId])).status, 200);
+      assert.equal((await put([f.objectId, pdf.file.objectId])).status, 200);
       const encrypted = bundle(
         updated,
         await exportObjects(newKey, updated, snapshot, false),
       );
       assert.equal(JSON.stringify(encrypted).includes("private.pdf"), false);
+      assert.equal(JSON.stringify(encrypted).includes(pdf.file.filename), false);
       const restored = await unpack(JSON.stringify(encrypted), newKey);
+      const originalPdf = restored.objects[pdf.file.objectId];
+      assert.ok(originalPdf);
       assert.deepEqual(await lockedBundle(updated), encrypted);
       await assert.rejects(lockedBundle(newEnvelope));
       const plain = bundle(
@@ -298,21 +313,12 @@ async function main() {
         await exportObjects(newKey, updated, snapshot, true),
         true,
       );
-      assert.deepEqual(
-        (await unpack(JSON.stringify(plain))).objects,
-        restored.objects,
-      );
-      assert.equal(
-        (
-          await restoreObjects(
-            restored.backup,
-            restored.objects,
-            newKey,
-            updated,
-          )
-        ).length,
-        1,
-      );
+      assert.deepEqual((await unpack(JSON.stringify(plain))).objects, restored.objects);
+      const commit = await restoreObjects(restored.backup, restored.objects, newKey, updated);
+      assert.equal(commit.length, 2);
+      const newPdf = restored.backup.invoicePdfs![0];
+      assert.equal(newPdf.file.id, pdf.file.id);
+      assert.notEqual(newPdf.file.objectId, pdf.file.objectId);
       assert.notEqual(
         restored.backup.ledger!.documents[0].objectId,
         f.objectId,
@@ -322,7 +328,6 @@ async function main() {
         ...updated,
         revision: 3,
       });
-      const commit = [restored.backup.ledger!.documents[0].objectId];
       const replace = async (ids: string[]) =>
         request("/api/vault", cookies[1], "PUT", {
           expectedRevision: 2,
@@ -334,14 +339,13 @@ async function main() {
       assert.deepEqual(await lockedBundle(updated), encrypted);
       assert.equal((await replace(commit)).status, 200);
       await assert.rejects(readObject(f.objectId));
+      await assert.rejects(readObject(pdf.file.objectId));
       const portable = await unpack(
         JSON.stringify(await lockedBundle(replacement)),
         newKey,
       );
-      assert.deepEqual(
-        Object.values(portable.objects),
-        Object.values(restored.objects),
-      );
+      assert.equal(portable.objects[restored.backup.ledger!.documents[0].objectId], restored.objects[f.objectId]);
+      assert.ok(portable.objects[newPdf.file.objectId] === originalPdf);
       await assert.rejects(unpack(JSON.stringify(updated), newKey));
       assert.equal(
         (await request("/api/vault/objects?id=" + f.objectId, cookies[0])).ok,

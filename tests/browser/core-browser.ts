@@ -5,6 +5,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Page } from "playwright-core";
 import { translator, type Locale, type Message } from "../../src/lib/i18n";
@@ -399,11 +400,18 @@ export async function checkCore(
     await drawer.getByRole("checkbox").check();
     await button(label).click();
     await drawer.waitFor({ state: "detached" });
-    const doc = (await snapshot()).ledger!.adjustments!.at(-1)!;
+    const saved = await snapshot();
+    const doc = saved.ledger!.adjustments!.at(-1)!;
+    const pdf = saved.invoicePdfs?.find((item) => item.number === doc.number);
+    assert.equal(pdf?.invoiceId, doc.originalId);
     const [download] = await Promise.all([
       page.waitForEvent("download"),
-      page.locator("#adjust-" + doc.id + " button").click(),
+      page.locator("#adjust-" + doc.id).getByRole("button", {
+        name: t("Download PDF") + " · " + doc.number, exact: true,
+      }).click(),
     ]);
+    const bytes = await readFile(await download.path());
+    assert.equal(createHash("sha256").update(bytes).digest("base64url"), pdf!.file.digest);
     const text = execFileSync("pdftotext", [await download.path(), "-"], {
       encoding: "utf8",
     }).replace(/\s+/g, " ");
@@ -473,6 +481,7 @@ export async function checkCore(
   await accept(narrow ? "Reverse and create draft" : "Issue cancellation");
   const final = await snapshot();
   assert.equal(final.ledger!.adjustments?.length, 2);
+  assert.equal(final.invoicePdfs?.length, 2);
   assert.equal(final.invoices.length, initial.invoices.length + Number(narrow));
   if (narrow) {
     const draft = final.invoices.at(-1)!;
@@ -512,6 +521,7 @@ export async function checkCore(
     .locator('.workspace-backups input[type="file"]')
     .setInputFiles(path);
   await page.locator(".backup-preview").waitFor();
+  await page.getByText(t("Original invoice PDFs"), { exact: true }).waitFor();
   await page
     .getByLabel(t("I have saved the fresh backup of my current workspace."))
     .check();
@@ -527,6 +537,13 @@ export async function checkCore(
   assert.deepEqual(restored.entries, final.entries);
   assert.deepEqual(restored.ledger!.allocations, final.ledger!.allocations);
   assert.deepEqual(restored.ledger!.adjustments, final.ledger!.adjustments);
+  assert.equal(restored.invoicePdfs?.length, 2);
+  for (const pdf of final.invoicePdfs) {
+    const copy: typeof pdf = restored.invoicePdfs.find((item) => item.number === pdf.number)!;
+    assert.equal(copy.file.id, pdf.file.id);
+    assert.equal(copy.file.digest, pdf.file.digest);
+    assert.notEqual(copy.file.objectId, pdf.file.objectId);
+  }
   assert.deepEqual(restored.ledger!.classifications, matched.ledger!.classifications);
 }
 

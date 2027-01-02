@@ -5,7 +5,7 @@
  */
 
 import { detailsFields, taxFields, profileHistorySchema, matchesLatest } from "./profile-history";
-import { ledgerSchema, emptyLedger } from "./ledger";
+import { documentSchema, ledgerSchema, emptyLedger } from "./ledger";
 import { finance, validateLedger } from "./ledger-validation";
 import { accountSchema, bankReference, bankTransactionSchema } from "./bank";
 import { checkDocument, issuedSchema } from "./invoice-issue";
@@ -137,6 +137,14 @@ export const invoiceSchema = z.strictObject({
   lines: z.array(lineSchema).max(500),
 });
 
+// Corrections and cancellations share an invoice ID but each has its own number.
+// Storage metadata can change on restore without changing the issued document.
+const invoicePdfSchema = z.strictObject({
+  invoiceId: id,
+  number: text(40).min(1),
+  file: documentSchema,
+});
+
 /**
  * Check record shapes and collection limits. Call parseWorkspaceBackup to also
  * validate version-specific relationships.
@@ -162,6 +170,7 @@ export const workspaceBackupSchema = z.strictObject({
   entries: z.array(entrySchema).max(100_000),
   invoices: z.array(invoiceSchema).max(100_000),
   invoiceDeliveries: z.array(manualDeliverySchema).max(100_000).optional(),
+  invoicePdfs: z.array(invoicePdfSchema).max(1000).optional(),
 });
 
 /**
@@ -169,6 +178,14 @@ export const workspaceBackupSchema = z.strictObject({
  * originals packaged separately by vault/receipts.ts.
  */
 export type WorkspaceBackup = z.infer<typeof workspaceBackupSchema>;
+
+/** All separately stored originals, including unlinked evidence and numbered PDFs. */
+export function originalFiles(backup: WorkspaceBackup) {
+  return [
+    ...(backup.ledger?.documents ?? []),
+    ...(backup.invoicePdfs ?? []).map((pdf) => pdf.file),
+  ];
+}
 
 export const invalidBackupMessage =
   "This backup is invalid, incomplete or from an unsupported version.";
@@ -336,6 +353,24 @@ export function parseWorkspaceBackup(input: unknown): WorkspaceBackup {
     }
     documents.set(a.number, { invoiceId: a.originalId, date: a.date });
     sequences.add(a.numbering.next);
+  }
+
+  if (data.invoicePdfs) {
+    // Both collections share one object inventory. A reused ID could overwrite
+    // another file when building a backup or activating its replacement.
+    const files = originalFiles(data);
+    unique(files);
+    requireValid(new Set(files.map((file) => file.objectId)).size === files.length);
+    const numbers = new Set<string>();
+    for (const { invoiceId, number, file } of data.invoicePdfs) {
+      requireValid(
+        documents.get(number)?.invoiceId === invoiceId &&
+          !numbers.has(number) &&
+          file.type === "pdf" &&
+          file.filename === number + ".pdf",
+      );
+      numbers.add(number);
+    }
   }
 
   // A correction and its original share an invoice ID but travel separately.

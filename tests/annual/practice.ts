@@ -9,11 +9,12 @@ import type { Activity } from "./scenario";
 import { mapStatement, readStatement, suggestMapping } from "../../src/lib/bank-csv";
 import { initialReview, prepareDocument } from "../../src/lib/invoice-issue";
 import type { DraftInvoice } from "../../src/lib/invoices";
+import type { Receipt } from "../../src/lib/ledger";
 import type { WorkspaceBackup } from "../../src/lib/workspace-backup";
 import { writeData } from "../../src/lib/vault/data";
 import { createEmptyWorkspace } from "../../src/lib/vault/setup";
 import { encode, encryptWorkspace, generateRecoveryKey, importRecoveryKey } from "../../src/lib/vault/crypto";
-import { bundle, inspect, sealFile, unpack, type Objects } from "../../src/lib/vault/receipts";
+import { bundle, inspect, openFile, sealFile, unpack, type Objects } from "../../src/lib/vault/receipts";
 
 // Used in Node and inside the isolated browser. No real account, storage or network.
 export type Step = Exclude<Activity["action"], "work"> | "empty workspace" | "start timer" | "stop timer";
@@ -26,7 +27,8 @@ export type Driver = {
   advance: (utc: number, event: Step) => void | Promise<void>;
   enterFee?: (row: BankTransaction, invoiceGbp: number, feeGbp: number) => Promise<{ fee: number; rate: string }>;
   issue?: (data: WorkspaceBackup, draft: DraftInvoice, key: CryptoKey,
-    encrypted: Awaited<ReturnType<typeof encryptWorkspace>>) => Promise<WorkspaceBackup>;
+    encrypted: Awaited<ReturnType<typeof encryptWorkspace>>) =>
+    Promise<{ backup: WorkspaceBackup; file: Receipt; ciphertext: Uint8Array<ArrayBuffer> }>;
   keepBackup?: (reopen: () => Promise<WorkspaceBackup>) => void;
   closeMonth?: (data: WorkspaceBackup, month: number) => void | Promise<void>;
 };
@@ -95,7 +97,12 @@ export class Practice {
     if (this.driver.issue) {
       const key = await this.key;
       const encrypted = await encryptWorkspace(key, this.data, this.meta);
-      this.data = await this.driver.issue(this.data, draft, key, encrypted);
+      const { backup, file, ciphertext } = await this.driver.issue(this.data, draft, key, encrypted);
+      // The simulated server belongs to one approval. Keep the actual upload
+      // alongside the XML receipts for every later backup and restore.
+      this.files[file.objectId] = encode(ciphertext);
+      this.originals[file.objectId] = encode(await openFile(key, encrypted, file, ciphertext));
+      this.data = backup;
       // The seed and the UI save each consumed one revision.
       this.meta.revision = encrypted.revision + 2;
       return;
@@ -166,7 +173,7 @@ export class Practice {
     const first = await unpack(snapshot, key);
     const second = await unpack(snapshot, key);
     requireStep(JSON.stringify(first) === JSON.stringify(second), "Historical restore is not deterministic");
-    requireStep(JSON.stringify(second.objects) === JSON.stringify(this.originals), "Historical receipt bytes changed");
+    requireStep(JSON.stringify(second.objects) === JSON.stringify(this.originals), "Historical file bytes changed");
     const restored = second.backup;
     requireStep(restored.version === 6 && restored.bankAccounts?.length === accounts.size &&
       restored.bankAccounts.every((a) => accounts.get(a.name) === a.id) &&
@@ -193,7 +200,7 @@ export class Practice {
     // Compare privately. A failed assertion must never dump documents or a workspace.
     requireStep(JSON.stringify(restored.backup) === JSON.stringify(this.data) ||
       canonical(restored.backup) === canonical(this.data), "Workspace changed on restore");
-    requireStep(JSON.stringify(restored.objects) === JSON.stringify(this.originals), "Receipt bytes changed on restore");
+    requireStep(JSON.stringify(restored.objects) === JSON.stringify(this.originals), "Original file bytes changed on restore");
     this.meta.revision++;
     this.data = restored.backup;
   }

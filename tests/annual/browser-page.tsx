@@ -17,6 +17,7 @@ import { finance } from "../../src/lib/ledger-validation";
 import { lockVault, openVault } from "../../src/lib/vault/client";
 import { decryptWorkspace } from "../../src/lib/vault/crypto";
 import { envelopeSchema } from "../../src/lib/vault/format";
+import { vaultObjects } from "../fixtures/vault-objects";
 import { runScenario } from "./run-scenario";
 import type { Scenario } from "./scenario";
 import { requireStep } from "./practice";
@@ -70,12 +71,16 @@ window.runPractice = async (locale, visible, scenario) => {
       // Only the encrypted store is simulated. The component must save a real,
       // revision-checked envelope. Continue the year from that exact save.
       let stored = initial;
+      const objects = vaultObjects();
       const fetch = window.fetch;
       window.fetch = async (url, init) => {
+        if (typeof url === "string" && url.startsWith("/api/vault/objects"))
+          return objects.request(url, init);
         if (url !== "/api/vault") return fetch(url, init);
         if (init?.method === "PUT") {
           const body = JSON.parse(String(init.body));
-          requireStep(Object.keys(body).sort().join() === "envelope,expectedRevision", "Unexpected vault payload");
+          requireStep(Object.keys(body).sort().join() === "commit,envelope,expectedRevision", "Unexpected vault payload");
+          requireStep(body.commit.length === 1 && objects.files.has(body.commit[0]), "Missing original PDF");
           requireStep(body.expectedRevision === stored.revision, "Stale invoice save");
           stored = envelopeSchema.parse(body.envelope);
           return Response.json({ ok: true });
@@ -94,7 +99,9 @@ window.runPractice = async (locale, visible, scenario) => {
         const saved = await decryptWorkspace(key, stored);
         const invoice = saved.invoices.find((i) => i.id === draft.id);
         requireStep(invoice?.issued?.language === locale, "Invoice language changed");
-        return saved;
+        const pdf = saved.invoicePdfs?.find((item) => item.number === invoice.issued!.number);
+        requireStep(pdf?.invoiceId === draft.id && objects.files.has(pdf.file.objectId), "Wrong PDF reference");
+        return { backup: saved, file: pdf.file, ciphertext: objects.files.get(pdf.file.objectId)! };
       } finally {
         window.fetch = fetch;
         lockVault(false);

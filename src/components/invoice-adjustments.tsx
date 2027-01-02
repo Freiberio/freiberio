@@ -10,6 +10,7 @@ import { InvoiceDelivery } from "./invoice-delivery";
 import type { DraftInvoice } from "@/lib/invoices";
 import type { ReviewContext } from "@/lib/invoice-issue";
 import { writeLocal } from "@/lib/vault/local";
+import { downloadReceipt } from "@/lib/vault/client";
 import { invoicePath } from "@/lib/routes";
 import { useLanguage } from "./language-provider";
 import { WorkspaceLink, useUnsavedChanges } from "./navigation";
@@ -110,6 +111,11 @@ export function InvoiceAdjustments({
   }
   async function download(a: Adjustment, draft = false) {
     try {
+      const file = invoice.pdfs?.find((pdf) => pdf.number === a.number)?.file;
+      if (!draft && file) {
+        await downloadReceipt(file);
+        return;
+      }
       const blob = await pdf(a, draft);
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
@@ -137,7 +143,7 @@ export function InvoiceAdjustments({
           history,
           { id: crypto.randomUUID(), kind, reason, address },
         );
-        await pdf(doc, false);
+        await pdf(doc, true);
         setPreview(doc);
         return;
       }

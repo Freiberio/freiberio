@@ -7,7 +7,11 @@
 import { z } from "zod";
 import { dataKey, encode, decode, decryptWorkspace } from "./crypto";
 import { envelopeSchema, type VaultEnvelope } from "./format";
-import { readWorkspaceBackup, type WorkspaceBackup } from "../workspace-backup";
+import {
+  originalFiles,
+  readWorkspaceBackup,
+  type WorkspaceBackup,
+} from "../workspace-backup";
 import { documentSchema, type Receipt } from "../ledger";
 
 type Context = Pick<VaultEnvelope, "workspaceId" | "keyId">;
@@ -23,6 +27,15 @@ const unavailable = "Private file storage is unavailable.";
 const corrupt = "The backup or attachment is missing or damaged.";
 const invalid = "Use a PDF, JPEG, PNG or XML file up to 10 MB.";
 export const bundleLimit = 240 * 1024 * 1024;
+
+/**
+ * Receipts and issued PDFs use the same allowance. Each encrypted file adds
+ * a 16-byte authentication tag. The server independently checks the commit.
+ */
+export function originalFilesFit(files: readonly Pick<Receipt, "size">[]) {
+  return files.length <= 1000 &&
+    files.reduce((total, file) => total + file.size + 16, 0) <= 100 * 1024 * 1024;
+}
 
 /**
  * Validate the filename, size and supported signatures and compute the digest used
@@ -215,7 +228,7 @@ export async function exportObjects(
   signal?: AbortSignal,
 ) {
   const objects: Objects = {};
-  for (const file of data.ledger?.documents ?? []) {
+  for (const file of originalFiles(data)) {
     const body = await readObject(file.objectId, signal);
     const bytes = await openFile(key, meta, file, body);
     objects[file.objectId] = encode(plain ? bytes : body);
@@ -282,7 +295,7 @@ export async function unpack(text: string, key?: CryptoKey) {
   const backup = encrypted
     ? await decryptWorkspace(key!, snapshot)
     : readWorkspaceBackup(JSON.stringify(snapshot));
-  const files = backup.ledger?.documents ?? [];
+  const files = originalFiles(backup);
   if (files.length !== Object.keys(objects).length) throw new Error(corrupt);
   for (const file of files) {
     const bytes = decode(objects[file.objectId] ?? "");
@@ -308,10 +321,10 @@ export async function restoreObjects(
   signal?: AbortSignal,
 ) {
   const ids: string[] = [];
-  for (const file of backup.ledger?.documents ?? []) {
+  for (const file of originalFiles(backup)) {
     const bytes = await verified(file, decode(objects[file.objectId] ?? ""));
     const restored = await upload(key, meta, file.filename, bytes, signal);
-    // Bills refer to the logical document ID. The fresh upload supplies
+    // Preserve the logical document ID. The fresh upload supplies
     // a different storage ID, salt and IV under the destination key.
     Object.assign(file, restored, { id: file.id });
     ids.push(file.objectId);

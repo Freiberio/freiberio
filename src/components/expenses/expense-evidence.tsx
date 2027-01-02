@@ -10,7 +10,7 @@ import { Paperclip } from "lucide-react";
 import type { BankTransaction } from "@/lib/bank";
 import { evidence, type Expense, type Receipt } from "@/lib/ledger";
 import type { ExpenseReviewResult } from "@/lib/expense-review";
-import { inspect } from "@/lib/vault/receipts";
+import { inspect, originalFilesFit } from "@/lib/vault/receipts";
 import { ReceiptFile } from "../receipt-file";
 import { TermHelp } from "../term-help";
 import { useLanguage } from "../language-provider";
@@ -52,14 +52,8 @@ export function useExpenseFiles(
         else if (!seen.has(info.digest)) selected.push(file);
         seen.add(info.digest);
       }
-      // Include the per-file authentication tag when estimating encrypted storage, as
-      // the object quota applies to ciphertext bytes.
-      if (
-        docs.size + selected.length > 100 ||
-        stored.length + selected.length > 1000 ||
-        [...stored, ...selected].reduce((sum, file) => sum + file.size + 16, 0) >
-          100 * 1024 * 1024
-      )
+      // The vault also checks the space used by invoice PDFs at submission.
+      if (docs.size + selected.length > 100 || !originalFilesFit([...stored, ...selected]))
         throw new Error(
           "Too many supporting documents or too little private file space.",
         );

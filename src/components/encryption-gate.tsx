@@ -523,12 +523,13 @@ function LockedWorkspace({ owner }: { owner: string }) {
               {recoveryBackup && (
                 <p>
                   {t(
-                    "Recovery file: {clients} clients, {projects} projects, {entries} time entries, {invoices} invoices, {transactions} bank transactions, {expenses} expenses and {files} supporting documents.",
+                    "Recovery file: {clients} clients, {projects} projects, {entries} time entries, {invoices} invoices, {pdfs} original invoice PDFs, {transactions} bank transactions, {expenses} expenses and {files} supporting documents.",
                     {
                       clients: recoveryBackup.clients.length,
                       projects: recoveryBackup.projects.length,
                       entries: recoveryBackup.entries.length,
                       invoices: recoveryBackup.invoices.length,
+                      pdfs: recoveryBackup.invoicePdfs?.length ?? 0,
                       transactions: recoveryBackup.transactions?.length ?? 0,
                       expenses: recoveryBackup.ledger?.expenses.length ?? 0,
                       files: recoveryBackup.ledger?.documents.length ?? 0,
