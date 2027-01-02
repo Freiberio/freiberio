@@ -8,6 +8,7 @@
 
 import { berlinDay } from "@/lib/invoice-number";
 import { InvoiceReview, QuickPdf } from "./invoice-review";
+import { InvoiceDelivery } from "./invoice-delivery";
 import type { ReviewContext } from "@/lib/invoice-issue";
 import { takeInvoiceEntries } from "@/lib/vault/client";
 import { readLocal, writeLocal, type InvoiceEdit } from "@/lib/vault/local";
@@ -26,8 +27,10 @@ import {
   invoiceTotals,
   draftSchema,
   invoiceSubtotal,
+  INVOICES_PER_PAGE,
   linesFromEntries,
   type Candidate,
+  type DraftInput,
   type DraftInvoice,
   type EditorLine,
 } from "@/lib/invoices";
@@ -77,6 +80,19 @@ function fromInvoice(invoice: DraftInvoice): Editor {
       })),
     })),
   };
+}
+
+/** Use the same input and price checks for an explicit save and an unsaved review. */
+function validatedDraft(editor: Editor): DraftInput {
+  const parsed = draftSchema.safeParse(editor);
+  if (!parsed.success)
+    throw new Error(
+      parsed.error.issues[0]?.message || "Check the draft details.",
+    );
+  invoiceTotals(
+    editor.lines.map((line) => calculateInvoiceLine(line, editor.currencyCode)),
+  );
+  return parsed.data;
 }
 
 /**
@@ -137,13 +153,15 @@ export function Invoices({
   const [review, setReview] = useState<{
     invoice: DraftInvoice;
     context: ReviewContext;
+    draft?: DraftInput;
   }>();
   const staged = useRef<ReturnType<typeof takeInvoiceEntries>>(undefined);
   const [count, setCount] = useState(0);
   const [page, setPage] = useState(1);
   const [listKey, setListKey] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<"load" | "save" | "review" | "delete">();
+  const busy = pending !== undefined;
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -180,6 +198,14 @@ export function Invoices({
           controller.signal,
         )
           .then((body) => {
+            if (controller.signal.aborted) return;
+            // A send can remove the last row from a filtered page. Keep
+            // the remaining matches reachable even when the pager disappears.
+            const lastPage = Math.max(1, Math.ceil(body.count / INVOICES_PER_PAGE));
+            if (page > lastPage) {
+              setPage(lastPage);
+              return;
+            }
             setInvoices(body.invoices);
             setCount(body.count);
           })
@@ -269,7 +295,7 @@ export function Invoices({
   }
   async function openInvoice(id: string) {
     const requestId = ++openRequest.current;
-    setBusy(true);
+    setPending("load");
     setError("");
     setNotice("");
     try {
@@ -281,7 +307,7 @@ export function Invoices({
     } catch (e) {
       if (requestId === openRequest.current) setError((e as Error).message);
     } finally {
-      if (requestId === openRequest.current) setBusy(false);
+      if (requestId === openRequest.current) setPending(undefined);
     }
   }
 
@@ -309,7 +335,7 @@ export function Invoices({
       });
       selection.ids.forEach((id) => params.append("entry", id));
       const token = ++openRequest.current;
-      setBusy(true);
+      setPending("load");
       invoiceRequest(params)
         .then(({ entries }: { entries: Candidate[] }) => {
           if (token !== openRequest.current) return;
@@ -338,7 +364,7 @@ export function Invoices({
           if (token === openRequest.current) setError(e.message);
         })
         .finally(() => {
-          if (token === openRequest.current) setBusy(false);
+          if (token === openRequest.current) setPending(undefined);
         });
     }
     setFilterPeriod(false);
@@ -369,20 +395,11 @@ export function Invoices({
     setError("");
     setNotice("");
     try {
-      const parsed = draftSchema.safeParse(editor);
-      if (!parsed.success)
-        throw new Error(
-          parsed.error.issues[0]?.message || "Check the draft details.",
-        );
-      invoiceTotals(
-        editor.lines.map((line) =>
-          calculateInvoiceLine(line, editor.currencyCode),
-        ),
-      );
-      setBusy(true);
+      const draft = validatedDraft(editor);
+      setPending("save");
       const body = await invoiceRequest({
         action: "save",
-        ...parsed.data,
+        ...draft,
       });
       install(body.invoice);
       if (mode === "new") router.replace(invoicePath(body.invoice.id));
@@ -393,29 +410,35 @@ export function Invoices({
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(false);
+      setPending(undefined);
     }
   }
 
   /**
-   * Fetch current document context for a clean, saved invoice. Reject a newer
-   * unissued version before asking the user to verify the PDF.
+   * Preview unsaved edits without replacing the editor baseline. For an untouched
+   * saved draft, review its stored amounts so opening it cannot reprice it.
    */
   async function beginReview() {
-    if (!editor?.id || dirty || busy) return;
-    setBusy(true);
+    if (!editor || !editor.lines.length || busy) return;
+    setPending("review");
     setError("");
     setNotice("");
     try {
-      const data = await invoiceRequest(new URLSearchParams({ id: editor.id }));
-      if (data.invoice.version !== editor.version && !data.invoice.issued)
-        throw new Error("Reload the draft before saving.");
-      setReview(data);
+      if (!editor.id || dirty) {
+        const draft = validatedDraft(editor);
+        const data = await invoiceRequest({ action: "preview", draft });
+        setReview({ ...data, draft });
+      } else {
+        const data = await invoiceRequest(new URLSearchParams({ id: editor.id }));
+        if (data.invoice.version !== editor.version && !data.invoice.issued)
+          throw new Error("Reload the draft before saving.");
+        setReview(data);
+      }
       window.scrollTo(0, 0);
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(false);
+      setPending(undefined);
     }
   }
   if (review)
@@ -423,14 +446,17 @@ export function Invoices({
       <InvoiceReview
         invoice={review.invoice}
         context={review.context}
+        draft={review.draft}
         onBack={() => setReview(undefined)}
         onAdjusted={(data) => {
           setReview(data);
           onChanged();
         }}
         onIssued={(invoice) => {
-          setReview({ ...review, invoice });
-          void openInvoice(invoice.id);
+          install(invoice);
+          setReview({ invoice, context: review.context });
+          if (mode === "new") router.replace(invoicePath(invoice.id));
+          else void openInvoice(invoice.id);
           onChanged();
           window.scrollTo(0, 0);
         }}
@@ -554,6 +580,8 @@ export function Invoices({
               <option value="">{t("All invoices")}</option>
               <option value="draft">{t("Drafts")}</option>
               <option value="issued">{t("Issued")}</option>
+              <option value="unrecorded">{t("No send recorded")}</option>
+              <option value="sent">{t("Sent manually")}</option>
               <option value="tax">{t("Invoice VAT checks")}</option>
               <option value="past">{t("Past due date")}</option>
             </select>
@@ -632,6 +660,17 @@ export function Invoices({
                           )}
                         </p>
                       </details>
+                      {issued && (
+                        <InvoiceDelivery
+                          compact
+                          invoice={invoice}
+                          document={issued}
+                          onSaved={() => {
+                            setListKey((key) => key + 1);
+                            onChanged();
+                          }}
+                        />
+                      )}
                     </div>
                     <span className="invoice-relevant-date">
                       {t(due ? "Due date" : issued ? "Issued" : "Updated")} ·{" "}
@@ -710,7 +749,7 @@ export function Invoices({
               })}
             </div>
           )}
-          {count > 25 && (
+          {count > INVOICES_PER_PAGE && (
             <div className="invoice-toolbar">
               <button
                 className="button secondary small"
@@ -722,12 +761,12 @@ export function Invoices({
               <span>
                 {t("Page {page} of {pages}", {
                   page,
-                  pages: Math.ceil(count / 25),
+                  pages: Math.ceil(count / INVOICES_PER_PAGE),
                 })}
               </span>
               <button
                 className="button secondary small"
-                disabled={page * 25 >= count || loading}
+                disabled={page * INVOICES_PER_PAGE >= count || loading}
                 onClick={() => setPage((value) => value + 1)}
               >
                 {t("Next")}
@@ -1294,18 +1333,13 @@ export function Invoices({
                     ? "—"
                     : formatRate(grandTotal, editor.currencyCode)}
                 </strong>
-                {dirty && (
-                  <p>
-                    {t("Save the draft before reviewing or downloading it.")}
-                  </p>
-                )}
                 <button
                   type="button"
                   className="button secondary"
-                  disabled={busy || dirty || !editor.id}
+                  disabled={busy || !editor.lines.length}
                   onClick={beginReview}
                 >
-                  {t("Review & issue")}
+                  {pending === "review" ? t("Loading…") : t("Review & issue")}
                 </button>
                 {calculationError && (
                   <p className="invoice-calculation-note">
@@ -1317,7 +1351,7 @@ export function Invoices({
                   className="button primary"
                   disabled={busy || !editor.lines.length || !dirty}
                 >
-                  {busy ? t("Saving…") : t("Save draft")}
+                  {pending === "save" ? t("Saving…") : t("Save draft")}
                 </button>
               </div>
             </div>
@@ -1349,7 +1383,7 @@ export function Invoices({
               className="button danger"
               disabled={busy}
               onClick={async () => {
-                setBusy(true);
+                setPending("delete");
                 setError("");
                 try {
                   await invoiceRequest({
@@ -1372,7 +1406,7 @@ export function Invoices({
                   setDeleteOpen(false);
                   setError((e as Error).message);
                 } finally {
-                  setBusy(false);
+                  setPending(undefined);
                 }
               }}
             >

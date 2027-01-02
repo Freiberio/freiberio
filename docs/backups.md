@@ -18,9 +18,11 @@ Encrypted files use the authenticated envelope described in [encryption architec
 
 ## Backups with files
 
+[originalFiles](../src/lib/workspace-backup.ts) collects supporting documents and [original invoice PDFs](architecture.md#original-invoice-pdfs), including corrections and cancellations. Even a workspace without a bank ledger can have files. The encrypted snapshot holds their metadata. The plaintext export exposes both the metadata and the files. [Unlocked restore](../src/lib/vault/invoice-pdfs.ts) rejects a removed or changed original by comparing the invoice ID, number, logical file ID, size and digest. A lost-key replacement cannot compare against inaccessible records.
+
 When documents exist, the snapshot and a map of base64url objects are wrapped in a version 1 JSON bundle. The encrypted bundle contains independent ciphertext objects. The optional plaintext bundle includes readable original files. The size limit for the bundle is 240 MiB. The 64 MiB snapshot limit still applies separately. Exports gather the complete inventory, including records outside the current view. An unlocked export checks every original before download. Missing, damaged or extra files block import. A locked download preserves the encrypted inventory for its revision and can only be authenticated later with the key.
 
-Restoration checks all original sizes, types and digests before replacing anything. The browser uploads new encrypted objects under fresh random storage IDs and the destination key, preserving the logical document IDs. The revision-checked save commits those files and archives the previous inventory together. A database-only infrastructure backup is incomplete. Include the private receipt volume in a coordinated restore and keep independent user exports.
+Restoration checks all original sizes, types and digests before replacing anything. The browser uploads new encrypted objects under fresh random storage IDs and the destination key, preserving the logical document IDs. The revision-checked save commits those files and archives the previous inventory together. A database-only infrastructure backup is incomplete. Include the private object storage volume in a coordinated restore and keep independent user exports.
 
 ## Infrastructure recovery drill
 
@@ -66,3 +68,9 @@ On opening a version 5 ledger the browser upgrades to version 6. Each exact hist
 Version 8 includes import profiles and receipts. Both encrypted and plaintext exports retain profile settings, filenames, account references, import totals, transaction IDs and undo status. Keep exports private. Earlier statements have no batch IDs, so the app does not infer a batch from their dates or descriptions. Undo leaves the receipt in the history. To recover removed transactions, reimport the original file or restore a suitable backup.
 
 The optional [refund link](architecture.md#customer-refund-links) uses the existing classification in the encrypted workspace. The current payload version remains 8. Older refunds without a link leave the credit unchanged, even if the reference matches. Restore checks linked invoices, bank rows and dated credit limits. Builds from before refund matching can reject the new field during strict validation. Use a build that supports refund links to open those workspaces and backups.
+
+### Invoice send history
+
+The first [manual send](invoicing-roadmap.md#recording-invoice-delivery) adds an optional `invoiceDeliveries` collection. Existing payload and envelope versions stay unchanged. Older backups open with no recorded sends. Builds predating F2 reject the new collection, so use an F2-capable build for workspaces and backups containing it.
+
+Both exports retain dates and optional recipients, including corrected and cleared values. A plaintext export exposes this history. [Validation](../src/lib/workspace-backup.ts) checks each numbered document and the sequence of edits. An unlocked restore also [protects existing sends](../src/lib/vault/client.ts) against removal or alteration. Lost-key recovery cannot compare the old history. Keep the original PDFs separately.

@@ -10,6 +10,43 @@ import {
   readWorkspaceBackup,
 } from "../../src/lib/workspace-backup";
 import { exampleBackup } from "../fixtures/workspace-backup";
+import { issuedWorkspace } from "../fixtures/issued-workspace";
+
+test("restore checks the owner, number, dates and sequence of manual sends", () => {
+  const data = issuedWorkspace(["GBP", "EUR"]);
+  const invoice = data.invoices[0];
+  const first = {
+    id: crypto.randomUUID(),
+    invoiceId: invoice.id,
+    number: invoice.issued!.number,
+    previousId: null,
+    recordedAt: "2026-12-03T14:00:00Z",
+    sentOn: "2026-12-02",
+  };
+  const edit = {
+    ...first,
+    id: crypto.randomUUID(),
+    previousId: first.id,
+    recipient: "Büro",
+  };
+  const restore = (invoiceDeliveries: unknown[]) =>
+    readWorkspaceBackup(JSON.stringify({ ...data, invoiceDeliveries }));
+  assert.deepEqual(restore([first, edit]).invoiceDeliveries, [first, edit]);
+  for (const history of [
+    [edit, first],
+    [first, { ...edit, id: first.id }],
+    [first, { ...edit, previousId: null }],
+    [{ ...first, invoiceId: data.invoices[1].id }],
+    [{ ...first, number: "unknown" }],
+    [{ ...first, sentOn: "2026-12-01" }],
+    [{ ...first, sentOn: "2026-12-04" }],
+    [{ ...first, sentOn: null }],
+    [{ ...first, delivered: true }],
+  ]) assert.throws(() => restore(history), /invalid/);
+  assert.throws(() => parseWorkspaceBackup({
+    ...exampleBackup(), invoiceDeliveries: [first],
+  }), /invalid/);
+});
 
 test("portable backup preserves complete business data and invoice snapshots", () => {
   const backup = exampleBackup();

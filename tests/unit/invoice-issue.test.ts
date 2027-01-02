@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PDFDocument } from "pdf-lib";
 import { exampleBackup } from "../fixtures/workspace-backup";
+import { vaultObjects } from "../fixtures/vault-objects";
 import {
   parseWorkspaceBackup,
   type WorkspaceBackup,
@@ -15,10 +16,10 @@ import {
 import { initialReview, prepareDocument } from "../../src/lib/invoice-issue";
 import { invoiceNumber, defaultNumbering } from "../../src/lib/invoice-number";
 import { renderInvoice } from "../../src/lib/invoice-pdf";
-import { invoiceTotals, type DraftInvoice } from "../../src/lib/invoices";
+import { invoiceTotals, type DraftInput, type DraftInvoice } from "../../src/lib/invoices";
 import { allocate } from "../fixtures/receivables";
 import { writeData, readData } from "../../src/lib/vault/data";
-import { invoicesRead } from "../../src/lib/vault/invoices";
+import { invoicesRead, previewInvoice } from "../../src/lib/vault/invoices";
 import {
   generateRecoveryKey,
   importRecoveryKey,
@@ -54,6 +55,115 @@ function sample() {
   const issue = () => writeData(data, "/api/invoices", request()).backup;
   return { data, i, profile, customer, review, request, issue, document };
 }
+
+/** Review the same hour either directly from Tracker or as an edit to a saved draft. */
+function unsavedReview(editing: boolean) {
+  const { data: original, i } = sample();
+  const data = editing ? original : writeData(original, "/api/invoices", {
+    action: "delete", id: i.id, version: i.version,
+  }).backup;
+  const entry = data.entries[0];
+  const draft: DraftInput = {
+    ...(editing ? { id: i.id, version: i.version } : {}),
+    clientId: i.clientId,
+    currencyCode: "GBP",
+    notes: "Reviewed notes",
+    lines: [{
+      ...(editing ? { id: i.lines[0].id } : {}),
+      description: "Design work",
+      quantity: "1.000278",
+      unit: "HOUR",
+      unitRate: "75.00",
+      vatRate: "19",
+      entries: [{ id: entry.id, updatedAt: entry.updatedAt }],
+    }],
+  };
+  const before = structuredClone(data);
+  const preview = previewInvoice(data, draft).invoice as DraftInvoice;
+  assert.deepEqual(data, before);
+  const context = { profile: data.businessProfile, customer: data.clients[0] };
+  const review = initialReview(preview, context.profile, "en");
+  const command = {
+    action: "issue-preview", draft, preview, review, confirmed: true,
+    document: prepareDocument(preview, context, review),
+  };
+  return { data, command };
+}
+
+test("unsaved reviews issue new and edited invoices without an intermediate draft", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-20") });
+  for (const editing of [false, true]) {
+    const { data, command } = unsavedReview(editing);
+    t.mock.timers.tick(1000);
+    const saved = writeData(data, "/api/invoices", command).backup;
+    assert.equal(saved.invoices.length, 1);
+    const invoice = saved.invoices[0];
+    assert.equal(invoice.notes, "Reviewed notes");
+    assert.equal(invoice.totalMinor, 8927);
+    assert.equal(invoice.issued!.number, command.document.number);
+    assert.equal(saved.businessProfile!.numbering!.next, command.document.numbering.next + 1);
+    assert.equal(saved.entries[0].status, "BILLED");
+    assert.equal(saved.entries[0].invoiceLineId, invoice.lines[0].id);
+    if (editing) {
+      assert.equal(invoice.id, data.invoices[0].id);
+      assert.equal(invoice.lines[0].id, data.invoices[0].lines[0].id);
+    }
+    assert.throws(() => writeData(saved, "/api/invoices", command));
+    assert.equal(data.entries[0].status, "UNBILLED");
+  }
+});
+
+test("replacing reserved time with a manual item releases the time only on issue", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-20") });
+  const { data, command } = unsavedReview(true);
+  const draft: DraftInput = {
+    ...command.draft,
+    lines: [{
+      description: "Design work", unit: "ITEM", quantity: "1",
+      unitRate: "55", vatRate: "19", entries: [],
+    }],
+  };
+  const preview = previewInvoice(data, draft).invoice as DraftInvoice;
+  assert.equal(data.entries[0].invoiceLineId, data.invoices[0].lines[0].id);
+  const context = { profile: data.businessProfile, customer: data.clients[0] };
+  const review = initialReview(preview, context.profile, "en");
+  assert.throws(() => prepareDocument(preview, context, review), /service period/);
+  review.from = review.to = "2026-12-01";
+  const document = prepareDocument(preview, context, review);
+  const saved = writeData(data, "/api/invoices", {
+    action: "issue-preview", draft, preview, review, document, confirmed: true,
+  }).backup;
+  assert.equal(saved.entries[0].invoiceLineId, null);
+  assert.equal(saved.entries[0].status, "UNBILLED");
+  assert.equal(saved.invoices[0].totalMinor, 6545);
+  assert.equal(saved.invoices[0].issued!.number, document.number);
+});
+
+test("a stale or altered preview cannot reserve time, replace a draft or consume a number", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-20") });
+  const { data, command } = unsavedReview(false);
+  const before = structuredClone(data);
+  const issue = (changes: object) => writeData(data, "/api/invoices", { ...command, ...changes });
+  assert.throws(() => issue({ confirmed: false }), /confirm the review/);
+  assert.throws(() => issue({ preview: undefined }), /details changed/);
+  assert.throws(() => issue({ draft: { ...command.draft, notes: "Other notes" } }), /details changed/);
+  const altered = structuredClone(command.preview);
+  altered.lines[0].amountMinor++;
+  assert.throws(() => issue({ preview: altered }), /details changed/);
+  assert.deepEqual(data, before);
+
+  data.clients[0].billingName = "Changed client";
+  assert.throws(() => issue({}), /details changed/);
+  data.entries[0].updatedAt = "2026-12-20T01:00:00.000Z";
+  assert.throws(() => issue({}), /selected time changed/);
+  assert.equal(data.entries[0].invoiceLineId, null);
+  assert.equal(data.invoices.length, 0);
+
+  const edited = unsavedReview(true);
+  edited.data.invoices[0].version++;
+  assert.throws(() => writeData(edited.data, "/api/invoices", edited.command), /another window/);
+  assert.equal(edited.data.invoices[0].notes, "Saved invoice text");
+});
 
 test("issue commits one sequence number, party and language snapshots and Billed links together", async (t) => {
   t.mock.timers.enable({
@@ -349,6 +459,65 @@ test("2026 review excludes the entire § 4 payment even when the first line is t
   }
 });
 
+test("manual send retries, reload and unlocked restore preserve one encrypted record", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-20") });
+  const key = await importRecoveryKey(generateRecoveryKey());
+  let envelope = await encryptWorkspace(key, sample().issue(), {
+    workspaceId: "manual-send", keyId: crypto.randomUUID(), revision: 1,
+  });
+  const saved = await decryptWorkspace(key, envelope);
+  const invoice = saved.invoices[0];
+  const recipient = "fictional@example.test";
+  const mark = () => workspaceRequest("/api/invoices", {
+    method: "POST",
+    body: JSON.stringify({
+      action: "delivery", invoiceId: invoice.id, number: invoice.issued!.number,
+      previousId: null, sentOn: invoice.issued!.date, recipient,
+    }),
+  });
+  const restore = (backup: WorkspaceBackup) => workspaceRequest("/api/backups", {
+    method: "POST", body: JSON.stringify({ backup, revision: "2" }),
+  });
+  const real = globalThis.fetch;
+  let writes = 0;
+  try {
+    openVault("manual-send", key, envelope, saved);
+    globalThis.fetch = async (path, init) => {
+      assert.equal(path, "/api/vault");
+      if (init?.method === "PUT") {
+        const body = JSON.parse(String(init.body));
+        assert.doesNotMatch(String(init.body), /fictional@example\.test|invoiceDeliveries/);
+        assert.equal(body.expectedRevision, envelope.revision);
+        envelope = body.envelope;
+        // The server accepted the first write but the tab missed the acknowledgement.
+        if (++writes === 1) throw new Error("Connection interrupted");
+      }
+      return Response.json({ envelope });
+    };
+    assert.equal((await mark()).status, 503);
+    const refreshed = await (await workspaceRequest("/api/invoices?id=" + invoice.id)).json();
+    assert.equal(refreshed.invoice.deliveries[0].recipient, recipient);
+    assert.equal((await mark()).status, 409);
+    const unlocked = await decryptWorkspace(key, envelope);
+    assert.deepEqual(unlocked.invoices, saved.invoices);
+    assert.equal(unlocked.invoiceDeliveries!.length, 1);
+    const altered = structuredClone(unlocked);
+    altered.invoiceDeliveries![0].recipient = "Somebody else";
+    for (const backup of [saved, altered]) {
+      const response = await restore(backup);
+      assert.equal(response.ok, false);
+      assert.match((await response.json()).error, /send records/);
+    }
+    assert.equal(writes, 1);
+    assert.equal((await restore(unlocked)).ok, true);
+    assert.equal(writes, 2);
+    assert.deepEqual((await decryptWorkspace(key, envelope)).invoiceDeliveries, unlocked.invoiceDeliveries);
+  } finally {
+    lockVault(false);
+    globalThis.fetch = real;
+  }
+});
+
 test("v2 encrypted restore protects issued records, linked time and counter", async () => {
   const { issue, data } = sample();
   const saved = issue();
@@ -488,8 +657,10 @@ test("PDF renders multilingual multipage service descriptions and rejects unsupp
   await assert.rejects(renderInvoice(i, document(), true, fonts), /character/);
 });
 
-test("conflicting issue saves do not publish billed time or consume a number, and retries issue only once", async () => {
-  const { data, request } = sample();
+/** Reject the first encrypted write, then deliver two identical confirmations. */
+async function checkIssueRetry(data: WorkspaceBackup, request: unknown) {
+  const objects = vaultObjects();
+  const commits: string[] = [];
   const key = await importRecoveryKey(generateRecoveryKey());
   let envelope = await encryptWorkspace(key, data, {
     workspaceId: "issue-test",
@@ -501,13 +672,21 @@ test("conflicting issue saves do not publish billed time or consume a number, an
   try {
     openVault("issue-test", key, envelope, data);
     globalThis.fetch = async (path, init) => {
+      if (typeof path === "string" && path.startsWith("/api/vault/objects"))
+        return objects.request(path, init);
+      if (path === "/fonts/DejaVuSans.ttf" || path === "/fonts/DejaVuSans-Bold.ttf")
+        return new Response(new Uint8Array(await readFile("public" + path)));
       assert.equal(path, "/api/vault");
       if (init?.method === "PUT") {
         const body = JSON.parse(String(init.body));
         assert.deepEqual(Object.keys(body).sort(), [
+          "commit",
           "envelope",
           "expectedRevision",
         ]);
+        assert.equal(body.commit.length, 1);
+        assert.ok(objects.files.has(body.commit[0]));
+        commits.push(body.commit[0]);
         assert.equal(body.expectedRevision, 1);
         if (++writes === 1)
           return Response.json({ error: "Conflict" }, { status: 409 });
@@ -518,24 +697,40 @@ test("conflicting issue saves do not publish billed time or consume a number, an
     const issue = () =>
       workspaceRequest("/api/invoices", {
         method: "POST",
-        body: JSON.stringify(request()),
+        body: JSON.stringify(request),
       });
     assert.equal((await issue()).status, 409);
     const afterFailure = await (await workspaceRequest("/api/backups")).json();
     assert.equal(afterFailure.backup.entries[0].status, "UNBILLED");
+    assert.deepEqual(afterFailure.backup.invoices, data.invoices);
+    assert.equal(afterFailure.backup.entries[0].invoiceLineId, data.entries[0].invoiceLineId);
     assert.equal(afterFailure.backup.businessProfile.numbering, undefined);
+    assert.equal(afterFailure.backup.invoicePdfs, undefined);
     assert.deepEqual(
       (await Promise.all([issue(), issue()])).map((r) => r.status),
       [200, 409],
     );
     const saved = await decryptWorkspace(key, envelope);
     assert.equal(saved.entries[0].status, "BILLED");
+    assert.equal(saved.invoices.length, 1);
     assert.equal(saved.businessProfile!.numbering!.next, 2);
     assert.equal(writes, 2);
+    assert.notEqual(commits[0], commits[1]);
+    assert.equal(saved.invoicePdfs?.length, 1);
+    assert.equal(saved.invoicePdfs[0].file.objectId, commits[1]);
+    assert.equal(objects.files.size, 2);
   } finally {
     lockVault(false);
     globalThis.fetch = real;
   }
+}
+
+test("conflicting issue saves do not publish billed time or consume a number, and retries issue only once", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-20") });
+  const { data, request } = sample();
+  await checkIssueRetry(data, request());
+  const unsaved = unsavedReview(false);
+  await checkIssueRetry(unsaved.data, unsaved.command);
 });
 
 test("GBP payment and fee settle once against an exact EUR credit without changing the invoice", (t) => {

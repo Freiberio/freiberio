@@ -13,6 +13,7 @@ import {
 } from "../../src/lib/vault/crypto";
 import {
   inspect,
+  originalFilesFit,
   openFile,
   sealFile,
   bundle,
@@ -24,6 +25,16 @@ import { emptyLedger } from "../../src/lib/ledger";
 const data = new TextEncoder().encode("%PDF-1.6\nFictional attachment\n");
 
 const key = () => importRecoveryKey(generateRecoveryKey());
+
+test("the shared file quota includes each authentication tag and limits the object count", () => {
+  const maximum = Array.from({ length: 10 }, () => ({ size: 10 * 1024 * 1024 - 16 }));
+  assert.ok(originalFilesFit(maximum));
+  maximum[0].size++;
+  assert.equal(originalFilesFit(maximum), false);
+  const small = Array.from({ length: 1000 }, () => ({ size: 5 }));
+  assert.ok(originalFilesFit(small));
+  assert.equal(originalFilesFit([...small, { size: 5 }]), false);
+});
 
 test("file encryption binds workspace, key, file and plaintext digest", async () => {
   const root = await key(),

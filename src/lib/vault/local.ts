@@ -7,8 +7,9 @@
 import type { z } from "zod";
 import type { businessProfileSchema } from "../billing-validation";
 import type { Adjustment } from "../invoice-adjustment";
+import type { DeliveryEdit } from "../invoice-delivery";
 import type { Issued, Review } from "../invoice-issue";
-import type { DraftInput } from "../invoices";
+import type { DraftInput, DraftInvoice } from "../invoices";
 import type { BankSaveResult } from "../ledger";
 import type { ProfileDraft } from "../profile-draft";
 import type { ProfileHistory } from "../profile-history";
@@ -63,16 +64,18 @@ export type WorkspaceEdit =
   | { action: "set-status"; ids: string[]; status: Status };
 
 export type InvoiceEdit =
+  | DeliveryEdit
   | ({ action: "save" } & DraftInput)
+  | { action: "preview"; draft: DraftInput }
   | { action: "delete"; id?: string; version?: number }
-  | {
-      action: "issue";
-      id: string;
-      version: number;
+  | ({
       review: Review;
       document: Issued;
       confirmed: true;
-    }
+    } & (
+      | { action: "issue"; id: string; version: number }
+      | { action: "issue-preview"; draft: DraftInput; preview: DraftInvoice }
+    ))
   | {
       action: "adjust";
       id: string;

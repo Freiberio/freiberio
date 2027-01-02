@@ -7,14 +7,19 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
+import { PDFDocument } from "pdf-lib";
 import { chromium, type Page } from "playwright-core";
 import { switchLanguage } from "./language-browser";
 import { goToSection } from "./workspace-navigation";
 import { exampleBackup } from "../fixtures/workspace-backup";
+import { issuedWorkspace } from "../fixtures/issued-workspace";
+import { vaultObjects } from "../fixtures/vault-objects";
 import { formatRate } from "../../src/lib/billing";
 import { translator, type Locale } from "../../src/lib/i18n";
 import type { WorkspaceBackup } from "../../src/lib/workspace-backup";
+import { openFile } from "../../src/lib/vault/receipts";
 import {
   generateRecoveryKey,
   importRecoveryKey,
@@ -37,6 +42,8 @@ async function checkRestoredDraft(
   const before = await snapshot();
   const draft = before.invoices[0];
   await goToSection(page, "/invoices");
+  await page.locator(".invoice-list-row").waitFor();
+  assert.equal(await button(t("Mark as sent")).count(), 0);
   await page
     .locator(".invoice-list-total")
     .getByText(formatRate(7142, "GBP", locale))
@@ -73,6 +80,22 @@ async function checkRestoredDraft(
   );
   assert.deepEqual(after.entries, before.entries);
 
+  // An edited draft previews the new price while the saved version keeps
+  // its price and reservation until Save draft or Confirm issue.
+  const rate = page.getByLabel(t("Line {number} rate", { number: 1 }), { exact: true });
+  const originalRate = await rate.inputValue();
+  await rate.fill("75");
+  await button(t("Review & issue")).click();
+  await page
+    .locator(".invoice-review-details")
+    .getByText(formatRate(8927, "GBP", locale), { exact: true })
+    .first()
+    .waitFor();
+  await button(t("Back to draft")).click();
+  assert.equal(await rate.inputValue(), "75");
+  assert.deepEqual((await snapshot()).invoices, after.invoices);
+  await rate.fill(originalRate);
+
   // Release the same time entry for the ordinary staging and issue checks.
   await button(t("Delete draft")).click();
   await page
@@ -80,6 +103,99 @@ async function checkRestoredDraft(
     .getByRole("button", { name: t("Delete draft") })
     .click();
   await page.waitForURL("**/invoices");
+}
+
+async function unlock(page: Page, locale: Locale, secret: string) {
+  const t = translator(locale);
+  await page.getByLabel(t("Recovery key"), { exact: true }).fill(secret);
+  await page
+    .getByLabel(t("Remember an encrypted key on this device"), { exact: true })
+    .uncheck();
+  await page.getByRole("button", { name: t("Unlock workspace"), exact: true }).click();
+}
+
+/** Issue and both download paths have already run without recording delivery. */
+async function checkSendFromList(
+  page: Page,
+  locale: Locale,
+  secret: string,
+  snapshot: () => Promise<WorkspaceBackup>,
+) {
+  const t = translator(locale);
+  const saved = await snapshot();
+  const doc = saved.invoices[0].issued!;
+  assert.equal(saved.invoiceDeliveries, undefined);
+  const row = page.locator(".invoice-list-row");
+  const dialog = page.getByRole("dialog");
+  const open = row.getByRole("button", { name: t("Mark as sent") });
+  const filter = page.getByLabel(t("Invoice status"));
+  await filter.selectOption("unrecorded");
+  await row.getByText(t("No send recorded")).waitFor();
+  await open.click();
+  const date = dialog.getByLabel(t("Sent on"));
+  assert.equal(await date.getAttribute("min"), doc.date);
+  assert.equal(await date.inputValue(), doc.date);
+  await date.fill("2025-01-01");
+  await dialog.getByRole("button", { name: t("Mark as sent") }).click();
+  assert.ok(await date.evaluate((input) => !(input as HTMLInputElement).validity.valid));
+  await dialog.getByRole("button", { name: t("Cancel"), exact: true }).click();
+  assert.deepEqual(await snapshot(), saved);
+  await open.click();
+  await dialog.getByRole("button", { name: t("Mark as sent") }).click();
+  await page.getByText(t("No matching invoices")).waitFor();
+  await filter.selectOption("sent");
+  await row.getByText(t("Sent manually"), { exact: false }).waitFor();
+  const { invoiceDeliveries, ...unchanged } = await snapshot();
+  assert.deepEqual(unchanged, saved);
+  assert.equal(invoiceDeliveries!.length, 1);
+  assert.equal(invoiceDeliveries![0].recipient, undefined);
+
+  await page.reload();
+  await unlock(page, locale, secret);
+  await row.getByText(t("Sent manually"), { exact: false }).waitFor();
+  await row.getByText(t("Issued"), { exact: true }).waitFor();
+}
+
+/** Corrections and clearing affect the manual mark alone, even on a narrow screen. */
+async function checkSendCorrection(page: Page, locale: Locale) {
+  const t = translator(locale);
+  const dialog = page.getByRole("dialog");
+  const delivery = page.locator(".invoice-send");
+  const edit = delivery.getByRole("button", { name: t("Edit send record") });
+  await edit.click();
+  const recipient = dialog.getByLabel(t("Recipient (optional)"));
+  const name = "fictional@example.test";
+  await recipient.fill(name);
+  const clear = dialog.getByLabel(t("Marked as sent by mistake"));
+  await clear.check();
+  assert.equal(await recipient.count(), 0);
+  await clear.uncheck();
+  assert.equal(await recipient.inputValue(), name);
+  assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await dialog.getByRole("button", { name: t("Save changes") }).click();
+  await delivery.getByRole("status").filter({ hasText: name }).waitFor();
+  await edit.click();
+  await clear.check();
+  await dialog.getByRole("button", { name: t("Clear sent status") }).click();
+  await delivery.getByText(t("No send recorded")).waitFor();
+  await delivery.getByText(t("Send history")).click();
+  await delivery.getByText(t("Sent status cleared")).waitFor();
+  await delivery.getByText(name, { exact: false }).waitFor();
+}
+
+/** Marking the last result on page two must return the user to the remaining rows. */
+async function checkSendPagination(page: Page, locale: Locale) {
+  const t = translator(locale);
+  await goToSection(page, "/invoices");
+  await page.getByLabel(t("Invoice status")).selectOption("unrecorded");
+  const rows = page.locator(".invoice-list-row");
+  await rows.nth(24).waitFor();
+  await page.getByRole("button", { name: t("Next"), exact: true }).click();
+  await rows.nth(1).waitFor({ state: "hidden" });
+  await rows.getByRole("button", { name: t("Mark as sent") }).click();
+  await page.getByRole("dialog").getByRole("button", { name: t("Mark as sent") }).click();
+  await rows.nth(24).waitFor();
+  assert.equal(await page.getByRole("button", { name: t("Previous"), exact: true }).count(), 0);
 }
 
 async function main() {
@@ -130,10 +246,30 @@ async function main() {
         keyId: randomUUID(),
         revision: 1,
       });
+      const objects = vaultObjects();
+      const commits: string[] = [];
+      await context.route("**/api/vault/objects*", async (route) => {
+        const request = route.request();
+        const bytes = request.postDataBuffer();
+        if (request.method() === "POST")
+          assert.equal(request.headers()["x-vault-key"], stored.keyId);
+        const response = objects.request(request.url(), {
+          method: request.method(),
+          headers: request.headers(),
+          body: bytes ? new Uint8Array(bytes) : null,
+        });
+        await route.fulfill({
+          status: response.status,
+          contentType: response.headers.get("content-type") ?? "application/octet-stream",
+          body: Buffer.from(await response.arrayBuffer()),
+        });
+      });
       await context.route("**/api/vault", async (route) => {
         if (route.request().method() === "PUT") {
           const body = route.request().postDataJSON();
           assert.equal(body.expectedRevision, stored.revision);
+          assert.doesNotMatch(JSON.stringify(body), /TEST-|Ready to issue|invoicePdfs|\.pdf/);
+          if (body.commit) commits.push(...body.commit);
           stored = body.envelope;
           await route.fulfill({ json: { ok: true } });
         } else
@@ -145,13 +281,7 @@ async function main() {
       page.setDefaultTimeout(15000);
       page.on("pageerror", (err) => console.error(err.message));
       await page.goto(origin + "/business-profile/billing");
-      await page.getByLabel("Recovery key", { exact: true }).fill(secret);
-      await page
-        .getByLabel("Remember an encrypted key on this device", { exact: true })
-        .uncheck();
-      await page
-        .getByRole("button", { name: "Unlock workspace", exact: true })
-        .click();
+      await unlock(page, "en", secret);
 
       const t = translator(locale);
       if (locale === "de") await switchLanguage(page, locale);
@@ -188,8 +318,14 @@ async function main() {
         .getByLabel(t("Line {number} VAT rate", { number: 1 }), { exact: true })
         .press("ArrowDown");
       await page.getByRole("option", { name: "19%", exact: true }).click();
-      await button(t("Save draft")).click();
-      await page.waitForURL(/invoices\/(?!new)[a-z0-9-]+$/);
+      const beforeReview = stored.revision;
+      const notes = page.getByRole("textbox", { name: t("Notes (optional)"), exact: true });
+      await notes.fill("Preview without saving");
+      await button(t("Review & issue")).click();
+      await button(t("Back to draft")).click();
+      assert.equal(await notes.inputValue(), "Preview without saving");
+      assert.ok(await button(t("Save draft")).isEnabled());
+      await notes.fill("Ready to issue");
       await button(t("Review & issue")).click();
       const download = async (label: string) => {
         const result = page.waitForEvent("download");
@@ -199,7 +335,7 @@ async function main() {
           .click();
         const file = await result;
         assert.equal(await file.failure(), null);
-        return file.suggestedFilename();
+        return file;
       };
       const language = locale === "en" ? "de" : "en";
       const selector = page.getByRole("combobox", {
@@ -236,34 +372,64 @@ async function main() {
       }
       await checkLayout();
       assert.equal(
-        await download(t("Download draft PDF")),
+        (await download(t("Download draft PDF"))).suggestedFilename(),
         translator(language)("Draft") + ".pdf",
       );
+      assert.equal(stored.revision, beforeReview);
+      assert.equal(objects.files.size, 0);
+      assert.ok(page.url().endsWith("/invoices/new"));
       await page.locator(".invoice-card input[type=checkbox]").check();
       await button(t("Issue invoice")).click();
       await button(t("Confirm issue")).click();
+      await page.waitForURL(/invoices\/(?!new)[a-z0-9-]+$/);
       await page
         .getByText(
           t(
-            "Issued invoices are read-only. Linked time is billed. No email was sent.",
+            "Issued invoices are read-only. Linked time is billed.",
           ),
         )
         .waitFor();
       const saved = await decryptWorkspace(key, stored);
+      assert.equal(stored.revision, beforeReview + 1);
+      assert.equal(saved.invoices.length, 1);
+      assert.equal(saved.invoices[0].notes, "Ready to issue");
       const doc = saved.invoices[0].issued!;
       assert.match(doc.number, /^TEST-\d{4}-0047$/);
       assert.ok(doc.seller.logo?.startsWith("data:image/jpeg;base64,"));
       assert.equal(saved.businessProfile!.numbering!.next, 48);
       assert.equal(doc.language, language);
       assert.equal(saved.entries[0].status, "BILLED");
+      assert.equal(saved.invoicePdfs?.length, 1);
+      const { file, number, invoiceId } = saved.invoicePdfs[0];
+      assert.equal(invoiceId, saved.invoices[0].id);
+      assert.equal(number, doc.number);
+      assert.deepEqual(commits, [file.objectId]);
+      const ciphertext = objects.files.get(file.objectId)!;
+      assert.equal(ciphertext.length, file.size + 16);
+      assert.ok(!Buffer.from(ciphertext).includes("%PDF-"));
+      const original = Buffer.from(await openFile(key, stored, file, ciphertext));
+      assert.equal((await PDFDocument.load(original)).getTitle(), doc.labels.title + " · " + number);
       await checkLayout();
-      assert.equal(await download(t("Download PDF")), doc.number + ".pdf");
+      const detail = await download(t("Download PDF"));
+      assert.equal(detail.suggestedFilename(), doc.number + ".pdf");
+      assert.ok(original.equals(await readFile(await detail.path())));
+
+      // Neither download path may need the renderer after issue, even on reload.
+      await context.route("**/fonts/DejaVuSans*.ttf", (route) => route.abort());
       await page.locator('.invoice-editor a[href="/invoices"]').click();
       await page.getByText(doc.number, { exact: true }).waitFor();
       await fits();
+      objects.files.delete(file.objectId);
+      await button("PDF").click();
+      await page.getByText(t("Private file storage is unavailable.")).waitFor();
+      objects.files.set(file.objectId, ciphertext);
       const dl = page.waitForEvent("download");
       await button("PDF").click();
-      assert.equal((await dl).suggestedFilename(), doc.number + ".pdf");
+      const quick = await dl;
+      assert.equal(quick.suggestedFilename(), doc.number + ".pdf");
+      assert.ok(original.equals(await readFile(await quick.path())));
+      await checkSendFromList(page, locale, secret, () => decryptWorkspace(key, stored));
+      await fits();
       const search = page.getByLabel(t("Search by client or invoice number"));
       await search.fill("missing");
       await page.getByText(t("No matching invoices")).waitFor();
@@ -280,6 +446,21 @@ async function main() {
       await billed.getByRole("link", { name: t("Issued"), exact: true }).click();
       await page.waitForURL("**/invoices/" + saved.invoices[0].id);
       await page.getByText(doc.number, { exact: false }).first().waitFor();
+      const reloaded = await download(t("Download PDF"));
+      assert.ok(original.equals(await readFile(await reloaded.path())));
+      await checkSendCorrection(page, locale);
+      await fits();
+      const { invoiceDeliveries, ...unchanged } = await decryptWorkspace(key, stored);
+      assert.deepEqual(unchanged, saved);
+      assert.deepEqual(commits, [file.objectId]);
+      assert.deepEqual(invoiceDeliveries!.map((item) => item.sentOn), [doc.date, doc.date, null]);
+      // Only the intercepted test vault changes. The next local read sees two pages.
+      stored = await encryptWorkspace(key, issuedWorkspace(Array(26).fill("GBP")), {
+        workspaceId: stored.workspaceId,
+        keyId: stored.keyId,
+        revision: stored.revision + 1,
+      });
+      await checkSendPagination(page, locale);
       await context.close();
       console.log("Invoice flow passed", locale);
     }

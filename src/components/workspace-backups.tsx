@@ -258,7 +258,7 @@ export function WorkspaceBackups({ owner }: { owner: string }) {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       const text = JSON.stringify(bundle(result.backup, result.objects, true));
-      // Recheck the snapshot against the standalone backup limit. Receipt
+      // Recheck the snapshot against the standalone backup limit. Original file
       // bytes are separate objects in the larger downloadable bundle.
       const snapshot = readWorkspaceBackup(JSON.stringify(result.backup));
       const url = URL.createObjectURL(
@@ -414,7 +414,7 @@ export function WorkspaceBackups({ owner }: { owner: string }) {
           <strong>{t("This backup is not encrypted.")}</strong>
           <p>
             {t(
-              "Anyone with this file can read your personal, client, bank and billing details and all supporting documents. Keep it somewhere private. Do not attach it to a public issue or share it with others.",
+              "Anyone with this file can read personal, client, bank and billing details, invoice PDFs and supporting documents. Keep it private. Do not attach it to a public issue or share it with others.",
             )}
           </p>
         </div>
@@ -501,6 +501,12 @@ export function WorkspaceBackups({ owner }: { owner: string }) {
               <div>
                 <dt>{t("Invoices")}</dt>
                 <dd>{counts.invoices}</dd>
+                {!!backup.invoicePdfs?.length && (
+                  <>
+                    <dt>{t("Original invoice PDFs")}</dt>
+                    <dd>{backup.invoicePdfs.length}</dd>
+                  </>
+                )}
               </div>
               <div>
                 <dt>{t("Bank transactions")}<TermHelp term="transaction" /></dt>

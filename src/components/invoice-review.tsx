@@ -1,16 +1,17 @@
 /**
- * @file Review an invoice snapshot, render its PDF locally and explicitly approve
- * issuance. See src/lib/invoice-issue.ts for snapshot checks and
+ * @file Review draft PDFs, approve issuance and open the stored originals.
+ * See src/lib/invoice-issue.ts for snapshot checks and
  * docs/business-rules.md for numbering.
  */
 
 import { useEffect, useMemo, useState } from "react";
 import { InvoicePayments } from "./invoice-payments";
 import { InvoiceAdjustments } from "./invoice-adjustments";
+import { InvoiceDelivery } from "./invoice-delivery";
 import { Download, ArrowLeft } from "lucide-react";
 import { TermHelp } from "./term-help";
 import { useLanguage } from "./language-provider";
-import type { DraftInvoice } from "@/lib/invoices";
+import type { DraftInput, DraftInvoice } from "@/lib/invoices";
 import {
   initialReview,
   prepareDocument,
@@ -21,15 +22,22 @@ import {
 import { WorkspaceLink } from "./navigation";
 import { Dialog } from "./dialog";
 import { writeLocal } from "@/lib/vault/local";
+import { readReceipt } from "@/lib/vault/client";
 import { formatRate as documentMoney } from "@/lib/billing";
 import { intlLocale, isLocale } from "@/lib/i18n";
 import { berlinDay } from "@/lib/invoice-number";
 
 /**
- * Load the PDF renderer on demand and return a browser object URL. The caller must
- * revoke it when the preview or download is finished.
+ * A draft or a document predating PDF storage can be rendered locally. If
+ * an original is recorded, a failed read must never substitute a new render.
+ * The caller owns the object URL.
  */
-async function generate(invoice: DraftInvoice, doc: Issued) {
+async function invoicePdfUrl(invoice: DraftInvoice, doc: Issued) {
+  const file = invoice.pdfs?.find((pdf) => pdf.number === doc.number)?.file;
+  if (file) {
+    const bytes = await readReceipt(file);
+    return URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+  }
   const { renderInvoice } = await import("@/lib/invoice-pdf");
   const bytes = await renderInvoice(invoice, doc, !invoice.issued);
   return URL.createObjectURL(
@@ -38,7 +46,7 @@ async function generate(invoice: DraftInvoice, doc: Issued) {
 }
 
 /**
- * Regenerate an issued PDF from saved document data. Delay URL cleanup so the browser
+ * Download the invoice from the list. Delay URL cleanup so the browser
  * has time to start the download.
  */
 export function QuickPdf({ invoice }: { invoice: DraftInvoice }) {
@@ -48,7 +56,7 @@ export function QuickPdf({ invoice }: { invoice: DraftInvoice }) {
   useEffect(() => {
     if (!requested || !invoice.issued) return;
     let active = true;
-    generate(invoice, invoice.issued)
+    invoicePdfUrl(invoice, invoice.issued)
       .then((url) => {
         if (active) {
           const a = document.createElement("a");
@@ -95,12 +103,14 @@ export function QuickPdf({ invoice }: { invoice: DraftInvoice }) {
 export function InvoiceReview({
   invoice,
   context,
+  draft,
   onBack,
   onIssued,
   onAdjusted,
 }: {
   invoice: DraftInvoice;
   context: ReviewContext;
+  draft?: DraftInput;
   onBack: () => void;
   onIssued: (i: DraftInvoice) => void;
   onAdjusted: (data: { invoice: DraftInvoice; context: ReviewContext }) => void;
@@ -131,7 +141,7 @@ export function InvoiceReview({
       url = "";
     setError("");
     const timeout = setTimeout(() => {
-      generate(invoice, doc)
+      invoicePdfUrl(invoice, doc)
         .then((result) => {
           if (!active) {
             URL.revokeObjectURL(result);
@@ -159,17 +169,17 @@ export function InvoiceReview({
   }
 
   /**
-   * Send the reviewed document and draft version together. The vault checks that the
-   * current state still produces the document the user approved.
+   * For unsaved work the vault needs both the editable input and the PDF's line
+   * values. A saved draft can be identified by its version alone.
    */
   async function issue() {
     if (!verified || !url || problem || busy) return;
     setBusy(true);
     try {
       const response = await writeLocal("invoices", {
-        action: "issue",
-        id: invoice.id,
-        version: invoice.version,
+        ...(draft
+          ? { action: "issue-preview" as const, draft, preview: invoice }
+          : { action: "issue" as const, id: invoice.id, version: invoice.version }),
         review,
         document: doc,
         confirmed: true,
@@ -233,6 +243,9 @@ export function InvoiceReview({
             </strong>
           </div>
           {issued && (
+            <InvoiceDelivery invoice={invoice} document={issued} onSaved={onAdjusted} />
+          )}
+          {issued && (
             <InvoiceAdjustments
               invoice={invoice}
               context={context}
@@ -260,7 +273,7 @@ export function InvoiceReview({
           {issued ? (
             <p>
               {t(
-                "Issued invoices are read-only. Linked time is billed. No email was sent.",
+                "Issued invoices are read-only. Linked time is billed.",
               )}
             </p>
           ) : (
@@ -488,7 +501,7 @@ export function InvoiceReview({
         >
           <p>
             {t(
-              "This permanently locks the invoice and marks linked time as billed. You cannot edit or delete it. No email will be sent.",
+              "Issuing saves the encrypted original PDF, permanently locks the invoice and marks linked time as billed. No email will be sent.",
             )}
           </p>
           <div className="invoice-actions">

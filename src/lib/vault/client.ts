@@ -9,6 +9,7 @@ import {
   restoreObjects,
   unpack,
   openFile,
+  originalFilesFit,
   readObject,
   upload,
   inspect,
@@ -17,6 +18,7 @@ import type { BankRequest } from "./bank-commands";
 import type { Receipt } from "../ledger";
 import { z } from "zod";
 import {
+  originalFiles,
   type WorkspaceBackup,
   parseWorkspaceBackup,
 } from "../workspace-backup";
@@ -29,6 +31,8 @@ import {
   type VaultEnvelope,
 } from "./format";
 import { readData, writeData } from "./data";
+import { invoicesRead, previewInvoice } from "./invoices";
+import { checkInvoicePdfHistory, stageInvoicePdf } from "./invoice-pdfs";
 import { DataError } from "./workspace";
 import { checkForm } from "./form-conflicts";
 
@@ -318,7 +322,8 @@ async function save(
 }
 
 /**
- * A valid older backup may erase an issued document or reuse a number.
+ * A valid older backup may erase an issued document, its send history or
+ * reuse a number.
  * Compare each parsed record by ID, including line order and any key order
  * that survived parsing. Lost-key replacement cannot see the old history.
  * See docs/architecture.md#comparing-saved-records.
@@ -327,6 +332,20 @@ function checkRestoreHistory(
   current: WorkspaceBackup,
   restored: WorkspaceBackup,
 ) {
+  checkInvoicePdfHistory(current, restored);
+  const deliveries = new Map(
+    restored.invoiceDeliveries?.map((delivery) => [delivery.id, delivery]),
+  );
+  if (
+    current.invoiceDeliveries?.some(
+      (delivery) =>
+        JSON.stringify(delivery) !== JSON.stringify(deliveries.get(delivery.id)),
+    )
+  )
+    throw new DataError(
+      "This restore would change or remove invoice send records.",
+    );
+
   const byId = new Map(restored.invoices.map((i) => [i.id, i]));
   const adjustments = new Map(
     restored.ledger?.adjustments?.map((a) => [a.id, a]),
@@ -377,6 +396,10 @@ async function stageOriginals(
       throw new Error("Choose one PDF up to 10 MB.");
     let object = known.find((d) => d.digest === info.digest);
     if (!object) {
+      // Only ledger evidence is eligible for reuse. Capacity also includes
+      // every issued PDF and each new upload on this command.
+      if (!originalFilesFit([...originalFiles(original.backup), ...input.documents, info]))
+        throw new Error("Too many supporting documents or too little private file space.");
       stillOpen(original, epoch);
       object = await upload(
         original.key,
@@ -447,6 +470,12 @@ export async function workspaceRequest(
       if (options.method !== "POST" || typeof options.body !== "string")
         throw new DataError("Invalid request.");
       const input = JSON.parse(options.body);
+      if (url.pathname === "/api/invoices" && input?.action === "preview") {
+        // The local body carries unsaved fields. Like a detail read, refresh
+        // first and return before the encrypted save path.
+        await refresh(original, epoch, options.signal);
+        return Response.json(previewInvoice(original.backup, input.draft));
+      }
       checkForm(original.backup, url.pathname, input);
       if (url.pathname === "/api/backups") {
         // Refresh first, then compare with the current backup the user downloaded.
@@ -487,6 +516,24 @@ export async function workspaceRequest(
         url.pathname,
         input,
       );
+      if (
+        url.pathname === "/api/invoices" &&
+        ["issue", "issue-preview", "adjust"].includes(input.action)
+      ) {
+        // The invoice writer has verified the approved number and document.
+        // A failed render, upload or revision check discards the entire edit.
+        const pdf = await stageInvoicePdf(
+          backup,
+          input.document.number,
+          original.key,
+          original.envelope,
+          operations.signal,
+        );
+        const checked = parseWorkspaceBackup(backup);
+        const view = invoicesRead(checked, new URLSearchParams({ id: pdf.invoiceId }));
+        await save(original, epoch, checked, [pdf.file.objectId]);
+        return Response.json(view);
+      }
       await save(original, epoch, backup, commit);
       return Response.json(result);
     } catch (error) {

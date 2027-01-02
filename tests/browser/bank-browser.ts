@@ -126,6 +126,7 @@ async function main() {
         revision: 1,
       };
       const files = new Map<string, Buffer>();
+      const reservations = new Map<string, number>();
       const ux = process.env.BANK_TEST_UX;
       const testSalePeriods = process.env.BANK_TEST_VAT === "sales";
       let backup;
@@ -205,14 +206,20 @@ async function main() {
         const id = new URL(req.url()).searchParams.get("id");
         if (req.method() === "POST") {
           assert.equal(req.headers()["x-vault-key"], stored.keyId);
-          return route.fulfill({ json: { id: randomUUID() } });
+          const reserved = randomUUID();
+          reservations.set(reserved, Number(req.headers()["x-object-size"]));
+          return route.fulfill({ json: { id: reserved } });
         }
         assert.ok(id);
         if (req.method() === "PUT") {
           const body = req.postDataBuffer()!;
-          assert.ok(
-            [pdf, xml, png].some((bytes) => body.length === bytes.length + 16),
-          );
+          assert.equal(body.length, reservations.get(id));
+          if (process.env.BANK_TEST_CORE) {
+            // The adjustment PDFs have variable lengths and are re-encrypted on restore.
+            assert.ok(!body.includes("%PDF-"));
+          } else {
+            assert.ok([pdf, xml, png].some((bytes) => body.length === bytes.length + 16));
+          }
           for (const bytes of [pdf, xml, png])
             assert.equal(body.includes(bytes), false);
           files.set(id, body);
